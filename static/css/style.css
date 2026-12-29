@@ -2375,17 +2375,38 @@ textarea.form-control {
   top: 0;
   left: 0;
   right: 0;
-  height: 3px;
-  z-index: 140;
+  height: 3.5px;
+  z-index: 160;
   pointer-events: none;
   opacity: 0;
   overflow: hidden;
-  background: rgba(146, 87, 255, 0.14);
-  transition: opacity 0.2s ease;
+  background: rgba(146, 87, 255, 0.16);
+  transition: opacity 0.25s ease;
 }
 
-.route-loader-bar.is-loading {
+.route-loader-bar.is-loading,
+.route-loader-bar.is-entering {
   opacity: 1;
+}
+
+.route-loader-bar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  transform: scaleX(0);
+  background: linear-gradient(90deg, var(--accent-secondary), var(--accent-primary), var(--accent-glow), #FFFFFF);
+  box-shadow: 0 0 14px rgba(177, 138, 255, 0.9);
+}
+
+.route-loader-bar.is-entering::before {
+  animation: routeEnterFill 0.56s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes routeEnterFill {
+  0% { transform: scaleX(0.08); }
+  55% { transform: scaleX(0.76); }
+  100% { transform: scaleX(1); }
 }
 
 .route-loader-bar::after {
@@ -2397,12 +2418,12 @@ textarea.form-control {
   width: 38%;
   border-radius: 999px;
   background: linear-gradient(90deg, transparent, var(--accent-primary), var(--accent-glow), #FFFFFF);
-  box-shadow: 0 0 14px rgba(177, 138, 255, 0.85);
+  box-shadow: 0 0 16px rgba(177, 138, 255, 0.92);
   transform: translateX(-110%);
 }
 
 .route-loader-bar.is-loading::after {
-  animation: routeLoaderSweep 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  animation: routeLoaderSweep 1.05s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 @keyframes routeLoaderSweep {
@@ -2412,26 +2433,26 @@ textarea.form-control {
 
 .eventra-loader-pill {
   position: fixed;
-  top: 18px;
+  top: 14px;
   left: 50%;
-  transform: translate3d(-50%, -18px, 0) scale(0.96);
-  z-index: 150;
+  transform: translate3d(-50%, -18px, 0) scale(0.95);
+  z-index: 165;
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  padding: 9px 18px;
+  padding: 8px 18px;
   border-radius: 999px;
-  background: rgba(17, 13, 32, 0.94);
+  background: rgba(17, 13, 32, 0.95);
   border: 1px solid var(--border-glow);
-  box-shadow: var(--shadow-md), var(--shadow-glow);
-  backdrop-filter: blur(16px);
+  box-shadow: var(--shadow-md), 0 0 24px rgba(146, 87, 255, 0.42);
+  backdrop-filter: blur(18px);
   color: #FFFFFF;
-  font-size: 0.84rem;
+  font-size: 0.83rem;
   font-weight: 600;
-  letter-spacing: 0.01em;
+  letter-spacing: 0.015em;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.22s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 0.24s ease, transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .eventra-loader-pill.is-visible {
@@ -2788,10 +2809,13 @@ textarea.form-control {
 
   .scroll-progress-bar,
   .showcase-orbit,
-  .ripple-wave {
+  .ripple-wave,
+  .route-loader-bar.is-entering,
+  .eventra-loader-pill {
     display: none !important;
   }
 
+  .route-loader-bar::before,
   .route-loader-bar::after,
   .loader-ring,
   .btn-spinner {
