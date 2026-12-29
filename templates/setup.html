@@ -55,20 +55,20 @@
         </div>
 
         <div class="form-group">
-          <label class="form-label" for="username">Organizer Username</label>
+          <label class="form-label" for="username">Organizer Username or Login ID</label>
           <input
             type="text"
             id="username"
             name="username"
             class="form-control"
             value="{{ form_data.username }}"
-            placeholder="e.g., coordinator_admin"
+            placeholder="e.g., admin@eventra.in or coordinator_admin"
             required
             minlength="3"
-            maxlength="50"
+            maxlength="80"
             autocomplete="username"
           >
-          <span class="form-help">3–50 characters: letters, numbers, dots, underscores, or hyphens.</span>
+          <span class="form-help">3–80 characters: username or email ID (letters, numbers, ., _, -, or @).</span>
         </div>
 
         <div class="form-group">
