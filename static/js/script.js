@@ -25,6 +25,7 @@
     initViewToggle();
     initAttendanceHelpers();
     initPasswordHelpers();
+    initEventCoverEditor();
     initSwipers();
     initCharts();
     initBookingConfetti();
@@ -945,5 +946,293 @@
       }
     }
     window.requestAnimationFrame(tick);
+  }
+
+  function initEventCoverEditor() {
+    var editor = document.getElementById("eventCoverEditor");
+    if (!editor) return;
+
+    var fileInput = document.getElementById("cover_file");
+    var urlInput = document.getElementById("cover_url");
+    var dropzone = document.getElementById("coverDropzone");
+    var statusEl = document.getElementById("coverFileStatus");
+    var removeWrap = document.getElementById("removeCoverWrap");
+    var removeCheck = document.getElementById("remove_cover");
+    var clearBtn = document.getElementById("clearSelectedCoverBtn");
+    var previewImg = document.getElementById("eventCoverPreviewImg");
+
+    var titleInput = document.getElementById("title");
+    var catInput = document.getElementById("category");
+    var venueInput = document.getElementById("venue");
+    var dateInput = document.getElementById("event_date");
+    var timeInput = document.getElementById("start_time");
+    var seatsInput = document.getElementById("max_participants");
+
+    var previewTitle = document.getElementById("previewTitleText");
+    var previewCat = document.getElementById("previewCategoryBadge");
+    var previewVenue = document.getElementById("previewVenueText");
+    var previewSchedule = document.getElementById("previewScheduleText");
+    var previewSeats = document.getElementById("previewSeatsBadge");
+
+    var categoryCovers = {};
+    try {
+      categoryCovers = JSON.parse(editor.getAttribute("data-category-covers") || "{}");
+    } catch (e) {}
+
+    var initialCover = editor.getAttribute("data-initial-cover") || "";
+    var activeObjectUrl = null;
+
+    function revokeTempUrl() {
+      if (activeObjectUrl) {
+        try {
+          URL.revokeObjectURL(activeObjectUrl);
+        } catch (e) {}
+        activeObjectUrl = null;
+      }
+    }
+
+    function fallbackCategoryCover() {
+      var cat = catInput ? catInput.value : "Other";
+      return categoryCovers[cat] || initialCover || "";
+    }
+
+    function refreshMetaPreview() {
+      if (previewTitle && titleInput) {
+        previewTitle.textContent = titleInput.value.trim() || "Your Event Title Preview";
+      }
+      if (previewCat && catInput) {
+        previewCat.textContent = catInput.value || "Event";
+      }
+      if (previewVenue && venueInput) {
+        previewVenue.textContent = venueInput.value.trim() || "Campus Auditorium";
+      }
+      if (previewSchedule && dateInput && timeInput) {
+        previewSchedule.textContent =
+          (dateInput.value || "YYYY-MM-DD") + " \u00b7 " + (timeInput.value || "10:00");
+      }
+      if (previewSeats && seatsInput) {
+        var seats = parseInt(seatsInput.value || "50", 10);
+        previewSeats.textContent = (isNaN(seats) || seats < 1 ? 50 : seats) + " Seats Left";
+      }
+    }
+
+    function refreshPreviewImage() {
+      if (!previewImg) return;
+      if (removeCheck && removeCheck.checked) {
+        previewImg.src = fallbackCategoryCover();
+        return;
+      }
+      if (activeObjectUrl) {
+        previewImg.src = activeObjectUrl;
+        return;
+      }
+      var typedUrl = urlInput ? urlInput.value.trim() : "";
+      if (typedUrl && /^https?:\/\/\S+$/i.test(typedUrl)) {
+        previewImg.src = typedUrl;
+        return;
+      }
+      var catUrl = fallbackCategoryCover();
+      if (initialCover && initialCover.indexOf("/events/") !== -1) {
+        previewImg.src = initialCover;
+      } else {
+        previewImg.src = catUrl || initialCover;
+      }
+    }
+
+    function formatKb(bytes) {
+      if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+      return Math.max(1, Math.round(bytes / 1024)) + " KB";
+    }
+
+    function optimizeImageFileIfNeeded(file) {
+      return new Promise(function (resolve) {
+        var compressible =
+          file &&
+          file.size > 480 * 1024 &&
+          /^image\/(jpeg|png|webp)$/i.test(file.type || "");
+        if (!compressible || typeof DataTransfer === "undefined") {
+          resolve(file);
+          return;
+        }
+        var tempUrl = URL.createObjectURL(file);
+        var img = new Image();
+        img.onload = function () {
+          try {
+            var maxW = 1400;
+            var scale = img.width > maxW ? maxW / img.width : 1;
+            var canvas = document.createElement("canvas");
+            canvas.width = Math.max(1, Math.round(img.width * scale));
+            canvas.height = Math.max(1, Math.round(img.height * scale));
+            var ctx = canvas.getContext("2d");
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            var targetMime = file.type === "image/png" ? "image/png" : "image/webp";
+            canvas.toBlob(
+              function (blob) {
+                URL.revokeObjectURL(tempUrl);
+                if (blob && blob.size < file.size && blob.size <= 2 * 1024 * 1024) {
+                  var ext = targetMime === "image/png" ? ".png" : ".webp";
+                  var base = file.name.replace(/\.[^.]+$/, "");
+                  resolve(new File([blob], base + ext, { type: targetMime }));
+                } else {
+                  resolve(file);
+                }
+              },
+              targetMime,
+              0.86
+            );
+          } catch (e) {
+            URL.revokeObjectURL(tempUrl);
+            resolve(file);
+          }
+        };
+        img.onerror = function () {
+          URL.revokeObjectURL(tempUrl);
+          resolve(file);
+        };
+        img.src = tempUrl;
+      });
+    }
+
+    function handleChosenFile(rawFile) {
+      if (!rawFile || !fileInput) return;
+      if (!/^image\/(png|jpeg|webp|gif)$/i.test(rawFile.type || "")) {
+        if (statusEl) {
+          statusEl.textContent = "Please choose a valid PNG, JPG, WebP, or GIF image.";
+          statusEl.style.color = "#FCA5A5";
+        }
+        fileInput.value = "";
+        return;
+      }
+
+      if (removeCheck) removeCheck.checked = false;
+      if (statusEl) {
+        statusEl.textContent = "Preparing cover preview...";
+        statusEl.style.color = "var(--text-secondary)";
+      }
+
+      optimizeImageFileIfNeeded(rawFile).then(function (finalFile) {
+        if (finalFile.size > 2 * 1024 * 1024) {
+          if (statusEl) {
+            statusEl.textContent =
+              "Image is " + formatKb(finalFile.size) + " (max 2 MB allowed).";
+            statusEl.style.color = "#FCA5A5";
+          }
+          fileInput.value = "";
+          return;
+        }
+        if (finalFile !== rawFile && typeof DataTransfer !== "undefined") {
+          try {
+            var dt = new DataTransfer();
+            dt.items.add(finalFile);
+            fileInput.files = dt.files;
+          } catch (e) {}
+        }
+        revokeTempUrl();
+        activeObjectUrl = URL.createObjectURL(finalFile);
+        if (clearBtn) clearBtn.hidden = false;
+        if (statusEl) {
+          var note = finalFile !== rawFile
+            ? "Selected " + finalFile.name + " (optimized from " + formatKb(rawFile.size) + " to " + formatKb(finalFile.size) + ")"
+            : "Selected " + finalFile.name + " (" + formatKb(finalFile.size) + ")";
+          statusEl.textContent = note;
+          statusEl.style.color = "#4ADE80";
+        }
+        refreshPreviewImage();
+      });
+    }
+
+    if (fileInput) {
+      fileInput.addEventListener("change", function () {
+        var f = fileInput.files && fileInput.files[0];
+        if (f) handleChosenFile(f);
+      });
+    }
+
+    if (dropzone && fileInput) {
+      ["dragenter", "dragover"].forEach(function (evName) {
+        dropzone.addEventListener(evName, function (e) {
+          e.preventDefault();
+          dropzone.classList.add("is-dragover");
+        });
+      });
+      ["dragleave", "drop"].forEach(function (evName) {
+        dropzone.addEventListener(evName, function (e) {
+          e.preventDefault();
+          dropzone.classList.remove("is-dragover");
+        });
+      });
+      dropzone.addEventListener("drop", function (e) {
+        var files = e.dataTransfer && e.dataTransfer.files;
+        if (files && files[0]) {
+          try {
+            var dt = new DataTransfer();
+            dt.items.add(files[0]);
+            fileInput.files = dt.files;
+          } catch (err) {}
+          handleChosenFile(files[0]);
+        }
+      });
+    }
+
+    if (clearBtn && fileInput) {
+      clearBtn.addEventListener("click", function () {
+        fileInput.value = "";
+        revokeTempUrl();
+        clearBtn.hidden = true;
+        if (statusEl) statusEl.textContent = "";
+        refreshPreviewImage();
+      });
+    }
+
+    if (urlInput) {
+      urlInput.addEventListener("input", function () {
+        if (removeCheck && urlInput.value.trim()) removeCheck.checked = false;
+        refreshPreviewImage();
+      });
+    }
+
+    if (removeCheck) {
+      removeCheck.addEventListener("change", function () {
+        if (removeCheck.checked) {
+          if (fileInput) fileInput.value = "";
+          if (urlInput) urlInput.value = "";
+          revokeTempUrl();
+          if (clearBtn) clearBtn.hidden = true;
+          if (statusEl) {
+            statusEl.textContent = "Custom cover will reset to the category graphic upon save.";
+            statusEl.style.color = "var(--text-secondary)";
+          }
+        }
+        refreshPreviewImage();
+      });
+    }
+
+    if (previewImg) {
+      previewImg.addEventListener("error", function () {
+        var fb = fallbackCategoryCover();
+        if (fb && previewImg.getAttribute("src") !== fb) {
+          previewImg.src = fb;
+          if (statusEl && urlInput && urlInput.value.trim()) {
+            statusEl.textContent = "URL preview could not load — check the image link.";
+            statusEl.style.color = "#FCD34D";
+          }
+        }
+      });
+    }
+
+    [titleInput, venueInput, dateInput, timeInput, seatsInput].forEach(function (el) {
+      if (el) el.addEventListener("input", refreshMetaPreview);
+    });
+    if (catInput) {
+      catInput.addEventListener("change", function () {
+        refreshMetaPreview();
+        refreshPreviewImage();
+      });
+    }
+
+    if (removeWrap && removeWrap.hidden === false && statusEl && !statusEl.textContent) {
+      statusEl.textContent = "Showing currently saved cover image.";
+    }
+    refreshMetaPreview();
   }
 })();

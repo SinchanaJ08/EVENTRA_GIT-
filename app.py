@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import hmac
 import io
 import json
@@ -45,7 +46,10 @@ from validators import (
     ALLOWED_ROLES,
     ALLOWED_YEARS,
     EVENT_CATEGORIES,
+    MAX_EVENT_IMAGE_BYTES,
+    inspect_uploaded_image,
     parse_iso_date,
+    validate_cover_image_url,
     validate_event_fields,
     validate_password,
     validate_student_fields,
@@ -67,15 +71,88 @@ def cover_for_category(category: str) -> str:
     return COVER_BY_CATEGORY.get(category, "images/covers/other.jpg")
 
 
-def gallery_for_event(category: str) -> list[dict[str, str]]:
+def event_cover_src(event: Any) -> str:
+    """Resolve the active cover URL (uploaded image, custom URL, or category fallback)."""
+    if isinstance(event, str):
+        return url_for("static", filename=cover_for_category(event))
+    cover_hash = event.get("cover_hash") if hasattr(event, "get") else None
+    event_id = event.get("id") if hasattr(event, "get") else None
+    if cover_hash and event_id:
+        return url_for("event_cover_media", event_id=event_id, v=cover_hash)
+    cover_url = event.get("cover_image_url") if hasattr(event, "get") else ""
+    if cover_url:
+        return cover_url
+    category = event.get("category", "Other") if hasattr(event, "get") else "Other"
+    return url_for("static", filename=cover_for_category(category))
+
+
+def gallery_for_event(event: Any) -> list[dict[str, str]]:
     """Return ordered cover + venue gallery slides for an event detail carousel."""
-    primary = cover_for_category(category)
+    if isinstance(event, str):
+        category = event
+        primary = url_for("static", filename=cover_for_category(category))
+        has_custom = False
+    else:
+        category = event.get("category", "Other") if hasattr(event, "get") else "Other"
+        primary = event_cover_src(event)
+        has_custom = bool(
+            (event.get("cover_hash") if hasattr(event, "get") else "")
+            or (event.get("cover_image_url") if hasattr(event, "get") else "")
+        )
     slides = [
-        {"src": primary, "label": f"{category} Highlight"},
-        {"src": "images/covers/stage-wide.jpg", "label": "Main Stage & Seating"},
-        {"src": "images/covers/campus-night.jpg", "label": "Campus Venue & Pavilion"},
+        {
+            "src": primary,
+            "label": "Event Cover" if has_custom else f"{category} Highlight",
+        },
+        {
+            "src": url_for("static", filename="images/covers/stage-wide.jpg"),
+            "label": "Main Stage & Seating",
+        },
+        {
+            "src": url_for("static", filename="images/covers/campus-night.jpg"),
+            "label": "Campus Venue & Pavilion",
+        },
     ]
     return slides
+
+
+def _extract_event_cover_submission() -> tuple[list[str], str, bytes | None, str, str, str]:
+    """Validate optional uploaded cover file, external URL, or remove flag.
+
+    Returns (errors, cover_url, blob_bytes, blob_mime, blob_hash, blob_action)
+    where blob_action is 'set', 'clear', or 'keep'.
+    """
+    errors: list[str] = []
+    cover_url = request.form.get("cover_url", "").strip()
+    remove_cover = request.form.get("remove_cover") == "1"
+    cover_file = request.files.get("cover_file")
+
+    has_file = bool(cover_file and getattr(cover_file, "filename", "").strip())
+    if has_file and cover_file is not None:
+        raw_bytes = cover_file.read(MAX_EVENT_IMAGE_BYTES + 1)
+        if len(raw_bytes) > MAX_EVENT_IMAGE_BYTES:
+            errors.append(
+                "Uploaded image is too large. Please keep cover images under 2 MB."
+            )
+            return errors, cover_url, None, "", "", "keep"
+        mime, img_err = inspect_uploaded_image(raw_bytes)
+        if img_err or mime is None:
+            errors.append(img_err or "Unsupported image format.")
+            return errors, cover_url, None, "", "", "keep"
+        digest = hashlib.sha256(raw_bytes).hexdigest()[:12]
+        return errors, "", raw_bytes, mime, digest, "set"
+
+    if remove_cover:
+        return errors, "", None, "", "", "clear"
+
+    if cover_url:
+        url_err = validate_cover_image_url(cover_url)
+        if url_err:
+            errors.append(url_err)
+            return errors, cover_url, None, "", "", "keep"
+        return errors, cover_url, None, "", "", "clear"
+
+    return errors, "", None, "", "", "keep"
 
 
 def _load_notifications(conn: Any, user: dict[str, Any]) -> list[dict[str, str]]:
@@ -294,6 +371,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             os.environ.get("FLASK_ENV") == "production" or os.environ.get("VERCEL")
         ),
         PERMANENT_SESSION_LIFETIME=timedelta(hours=2),
+        MAX_CONTENT_LENGTH=4 * 1024 * 1024,
     )
 
     if test_config:
@@ -310,6 +388,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             "notifications": getattr(g, "notifications", []),
             "celebrate_booking": celebrate_booking,
             "cover_for_category": cover_for_category,
+            "event_cover_src": event_cover_src,
             "gallery_for_event": gallery_for_event,
             "has_endpoint": lambda name: name in app.view_functions,
         }
@@ -421,6 +500,18 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             404,
         )
 
+    @app.errorhandler(413)
+    def handle_payload_too_large(_error: Any):
+        return (
+            render_template(
+                "error.html",
+                status_code=413,
+                error_title="File Too Large",
+                error_message="Uploaded file exceeds the maximum allowed size. Please upload an image under 2 MB.",
+            ),
+            413,
+        )
+
     @app.errorhandler(500)
     def handle_server_error(_error: Any):
         return (
@@ -432,6 +523,42 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             ),
             500,
         )
+
+    @app.route("/events/<int:event_id>/cover")
+    def event_cover_media(event_id: int):
+        conn = get_db_connection(app.config["DATABASE"])
+        try:
+            row = conn.execute(
+                """
+                SELECT category, cover_image_url, cover_image_data,
+                       cover_image_mime, cover_hash
+                FROM events
+                WHERE id = ?;
+                """,
+                (event_id,),
+            ).fetchone()
+        finally:
+            conn.close()
+
+        if row is None:
+            abort(404)
+
+        raw_blob = row["cover_image_data"]
+        mime = row["cover_image_mime"] or ""
+        if raw_blob is not None and mime:
+            resp = Response(bytes(raw_blob), mimetype=mime)
+            req_ver = request.args.get("v", "")
+            if req_ver and row["cover_hash"] and req_ver == row["cover_hash"]:
+                resp.headers["Cache-Control"] = "public, max-age=86400, immutable"
+            else:
+                resp.headers["Cache-Control"] = "public, max-age=300"
+            resp.headers["X-Content-Type-Options"] = "nosniff"
+            return resp
+
+        if row["cover_image_url"]:
+            return redirect(row["cover_image_url"])
+
+        return redirect(url_for("static", filename=cover_for_category(row["category"])))
 
     @app.route("/health")
     def health():
@@ -485,6 +612,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 SELECT e.id, e.title, e.description, e.category, e.venue,
                        e.event_date, e.start_time, e.registration_deadline,
                        e.max_participants, e.status,
+                       e.cover_image_url, e.cover_hash,
                        COALESCE(NULLIF(u.full_name, ''), u.username) AS organizer_name,
                        COALESCE(SUM(CASE WHEN r.status = 'Registered' THEN 1 ELSE 0 END), 0) AS registered_count
                 FROM events e
@@ -585,6 +713,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 SELECT e.id, e.title, e.description, e.category, e.venue,
                        e.event_date, e.start_time, e.registration_deadline,
                        e.max_participants, e.status,
+                       e.cover_image_url, e.cover_hash,
                        COALESCE(NULLIF(u.full_name, ''), u.username) AS organizer_name,
                        COALESCE(SUM(CASE WHEN r.status = 'Registered' THEN 1 ELSE 0 END), 0) AS registered_count
                 FROM events e
@@ -657,7 +786,11 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             sync_past_events_status(conn)
             row = conn.execute(
                 """
-                SELECT e.*, COALESCE(NULLIF(u.full_name, ''), u.username) AS organizer_name,
+                SELECT e.id, e.title, e.description, e.category, e.venue,
+                       e.event_date, e.start_time, e.registration_deadline,
+                       e.max_participants, e.status, e.created_by, e.created_at,
+                       e.cover_image_url, e.cover_hash,
+                       COALESCE(NULLIF(u.full_name, ''), u.username) AS organizer_name,
                        COALESCE(SUM(CASE WHEN r.status = 'Registered' THEN 1 ELSE 0 END), 0) AS registered_count
                 FROM events e
                 JOIN users u ON u.id = e.created_by
@@ -672,7 +805,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             related_rows = conn.execute(
                 """
                 SELECT e.id, e.title, e.category, e.venue, e.event_date, e.start_time,
-                       e.max_participants, e.status,
+                       e.max_participants, e.status, e.cover_image_url, e.cover_hash,
                        COALESCE(SUM(CASE WHEN r.status = 'Registered' THEN 1 ELSE 0 END), 0) AS registered_count
                 FROM events e
                 LEFT JOIN registrations r ON r.event_id = e.id
@@ -1505,6 +1638,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 SELECT e.id, e.title, e.description, e.category, e.venue,
                        e.event_date, e.start_time, e.registration_deadline,
                        e.max_participants, e.status, e.created_by,
+                       e.cover_image_url, e.cover_hash,
                        COALESCE(SUM(CASE WHEN r.status = 'Registered' THEN 1 ELSE 0 END), 0) AS registered_count,
                        COUNT(r.id) AS total_reg_records
                 FROM events e
@@ -1552,6 +1686,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             "start_time": "10:00",
             "registration_deadline": today_str,
             "max_participants": "50",
+            "cover_image_url": "",
+            "cover_hash": "",
         }
         errors: list[str] = []
 
@@ -1565,6 +1701,15 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             deadline_str = request.form.get("registration_deadline", "").strip()
             max_participants_raw = request.form.get("max_participants", "").strip()
 
+            (
+                cover_errors,
+                cover_url,
+                cover_blob,
+                cover_mime,
+                cover_hash,
+                _blob_action,
+            ) = _extract_event_cover_submission()
+
             form_data = {
                 "title": title,
                 "description": description,
@@ -1574,6 +1719,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 "start_time": start_time_str,
                 "registration_deadline": deadline_str,
                 "max_participants": max_participants_raw,
+                "cover_image_url": cover_url,
+                "cover_hash": "",
             }
 
             field_errors, seat_limit = validate_event_fields(
@@ -1588,6 +1735,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 is_create=True,
             )
             errors.extend(field_errors)
+            errors.extend(cover_errors)
 
             if not errors and seat_limit is not None:
                 try:
@@ -1611,9 +1759,10 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                                 INSERT INTO events (
                                     title, description, category, venue,
                                     event_date, start_time, registration_deadline,
-                                    max_participants, status, created_by
+                                    max_participants, status, created_by,
+                                    cover_image_url, cover_image_data, cover_image_mime, cover_hash
                                 )
-                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Upcoming', ?);
+                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Upcoming', ?, ?, ?, ?, ?);
                                 """,
                                 (
                                     title,
@@ -1625,6 +1774,10 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                                     deadline_str,
                                     seat_limit,
                                     g.current_user["id"],
+                                    cover_url,
+                                    cover_blob,
+                                    cover_mime,
+                                    cover_hash,
                                 ),
                             )
                 except DB_INTEGRITY_ERRORS:
@@ -1643,6 +1796,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             errors=errors,
             form_data=form_data,
             categories=EVENT_CATEGORIES,
+            current_cover_src=event_cover_src(form_data),
+            has_custom_cover=bool(form_data.get("cover_image_url")),
         )
 
     @app.route("/organizer/events/<int:event_id>/edit", methods=["GET", "POST"])
@@ -1651,7 +1806,15 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         with transaction(app.config["DATABASE"]) as conn:
             sync_past_events_status(conn)
             event_row = conn.execute(
-                "SELECT * FROM events WHERE id = ?;", (event_id,)
+                """
+                SELECT id, title, description, category, venue, event_date,
+                       start_time, registration_deadline, max_participants,
+                       status, created_by, created_at, cover_image_url,
+                       cover_image_mime, cover_hash
+                FROM events
+                WHERE id = ?;
+                """,
+                (event_id,),
             ).fetchone()
             if event_row is None:
                 abort(404)
@@ -1682,6 +1845,15 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             deadline_str = request.form.get("registration_deadline", "").strip()
             max_participants_raw = request.form.get("max_participants", "").strip()
 
+            (
+                cover_errors,
+                cover_url,
+                cover_blob,
+                cover_mime,
+                cover_hash,
+                blob_action,
+            ) = _extract_event_cover_submission()
+
             form_data = {
                 "id": event_id,
                 "title": title,
@@ -1693,6 +1865,12 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 "registration_deadline": deadline_str,
                 "max_participants": max_participants_raw,
                 "status": event_dict["status"],
+                "cover_image_url": cover_url,
+                "cover_hash": (
+                    event_dict.get("cover_hash", "")
+                    if blob_action == "keep"
+                    else cover_hash
+                ),
             }
 
             field_errors, seat_limit = validate_event_fields(
@@ -1709,6 +1887,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 min_seats_allowed=max(1, active_reg_count),
             )
             errors.extend(field_errors)
+            errors.extend(cover_errors)
 
             if not errors and seat_limit is not None:
                 new_status = compute_effective_event_status(
@@ -1730,13 +1909,15 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                             errors.append(
                                 "Another event with the same title, date, and venue already exists."
                             )
-                        else:
+                        elif blob_action == "set":
                             conn.execute(
                                 """
                                 UPDATE events
                                 SET title = ?, description = ?, category = ?, venue = ?,
                                     event_date = ?, start_time = ?, registration_deadline = ?,
-                                    max_participants = ?, status = ?
+                                    max_participants = ?, status = ?,
+                                    cover_image_url = ?, cover_image_data = ?,
+                                    cover_image_mime = ?, cover_hash = ?
                                 WHERE id = ?;
                                 """,
                                 (
@@ -1749,6 +1930,59 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                                     deadline_str,
                                     seat_limit,
                                     new_status,
+                                    cover_url,
+                                    cover_blob,
+                                    cover_mime,
+                                    cover_hash,
+                                    event_id,
+                                ),
+                            )
+                        elif blob_action == "clear":
+                            conn.execute(
+                                """
+                                UPDATE events
+                                SET title = ?, description = ?, category = ?, venue = ?,
+                                    event_date = ?, start_time = ?, registration_deadline = ?,
+                                    max_participants = ?, status = ?,
+                                    cover_image_url = ?, cover_image_data = NULL,
+                                    cover_image_mime = '', cover_hash = ''
+                                WHERE id = ?;
+                                """,
+                                (
+                                    title,
+                                    description,
+                                    category,
+                                    venue,
+                                    event_date_str,
+                                    start_time_str,
+                                    deadline_str,
+                                    seat_limit,
+                                    new_status,
+                                    cover_url,
+                                    event_id,
+                                ),
+                            )
+                        else:
+                            conn.execute(
+                                """
+                                UPDATE events
+                                SET title = ?, description = ?, category = ?, venue = ?,
+                                    event_date = ?, start_time = ?, registration_deadline = ?,
+                                    max_participants = ?, status = ?,
+                                    cover_image_url = ?
+                                WHERE id = ?;
+                                """,
+                                (
+                                    title,
+                                    description,
+                                    category,
+                                    venue,
+                                    event_date_str,
+                                    start_time_str,
+                                    deadline_str,
+                                    seat_limit,
+                                    new_status,
+                                    cover_url,
                                     event_id,
                                 ),
                             )
@@ -1768,6 +2002,10 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             errors=errors,
             form_data=form_data,
             categories=EVENT_CATEGORIES,
+            current_cover_src=event_cover_src(form_data),
+            has_custom_cover=bool(
+                form_data.get("cover_hash") or form_data.get("cover_image_url")
+            ),
         )
 
     @app.route("/organizer/events/<int:event_id>/cancel", methods=["POST"])
@@ -1911,6 +2149,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 SELECT e.id, e.title, e.description, e.category, e.venue,
                        e.event_date, e.start_time, e.registration_deadline,
                        e.max_participants, e.status,
+                       e.cover_image_url, e.cover_hash,
                        COALESCE(SUM(CASE WHEN r_all.status = 'Registered' THEN 1 ELSE 0 END), 0) AS registered_count,
                        MAX(CASE WHEN r_me.status = 'Registered' THEN r_me.id ELSE NULL END) AS my_registration_id
                 FROM events e
@@ -1980,7 +2219,11 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
 
             row = conn.execute(
                 """
-                SELECT e.*, COALESCE(NULLIF(u.full_name, ''), u.username) AS organizer_name,
+                SELECT e.id, e.title, e.description, e.category, e.venue,
+                       e.event_date, e.start_time, e.registration_deadline,
+                       e.max_participants, e.status, e.created_by, e.created_at,
+                       e.cover_image_url, e.cover_hash,
+                       COALESCE(NULLIF(u.full_name, ''), u.username) AS organizer_name,
                        COALESCE(SUM(CASE WHEN r_all.status = 'Registered' THEN 1 ELSE 0 END), 0) AS registered_count,
                        MAX(CASE WHEN r_me.status = 'Registered' THEN r_me.id ELSE NULL END) AS my_registration_id,
                        MAX(CASE WHEN r_me.student_id = ? THEN r_me.status ELSE NULL END) AS my_registration_status
@@ -1999,7 +2242,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             related_rows = conn.execute(
                 """
                 SELECT e.id, e.title, e.category, e.venue, e.event_date, e.start_time,
-                       e.max_participants, e.status,
+                       e.max_participants, e.status, e.cover_image_url, e.cover_hash,
                        COALESCE(SUM(CASE WHEN r.status = 'Registered' THEN 1 ELSE 0 END), 0) AS registered_count
                 FROM events e
                 LEFT JOIN registrations r ON r.event_id = e.id

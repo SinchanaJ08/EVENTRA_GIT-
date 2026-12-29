@@ -16,13 +16,13 @@
   <a href="{{ url_for('student_browse_events') }}" class="btn btn-secondary">Back to Browse Events</a>
 </div>
 
-{% set slides = gallery_for_event(event.category) %}
+{% set slides = gallery_for_event(event) %}
 <div class="detail-cover-hero" data-reveal>
   <div class="swiper" data-swiper="gallery">
     <div class="swiper-wrapper">
       {% for sl in slides %}
       <div class="swiper-slide detail-cover-slide">
-        <img src="{{ url_for('static', filename=sl.src) }}" alt="{{ event.title }} — {{ sl.label }}">
+        <img src="{{ sl.src }}" alt="{{ event.title }} — {{ sl.label }}">
       </div>
       {% endfor %}
     </div>
@@ -128,7 +128,7 @@
       <div class="swiper-slide">
         <a href="{{ url_for('student_event_detail', event_id=rel.id) }}" class="event-card" style="height: 100%; color: inherit;">
           <div class="event-cover-box" style="height: 135px;">
-            <img src="{{ url_for('static', filename=cover_for_category(rel.category)) }}" alt="{{ rel.title }}" loading="lazy">
+            <img src="{{ event_cover_src(rel) }}" alt="{{ rel.title }}" loading="lazy">
             <div class="event-cover-overlay">
               <span class="badge badge-purple">{{ rel.category }}</span>
               <span style="font-size: 0.78rem; color: #FFFFFF;">{{ rel.event_date }}</span>

@@ -11,7 +11,12 @@
       {{ 'Schedule a new campus event with seat limits and registration deadlines.' if mode == 'create' else 'Update event details, venue, schedule, or capacity.' }}
     </p>
   </div>
-  <a href="{{ url_for('organizer_events') }}" class="btn btn-secondary">Back to Events</a>
+  <div class="actions-row">
+    {% if mode == 'edit' and form_data.id %}
+      <a href="{{ url_for('public_event_detail', event_id=form_data.id) }}" class="btn btn-light-purple" target="_blank" rel="noopener">View on Website &rarr;</a>
+    {% endif %}
+    <a href="{{ url_for('organizer_events') }}" class="btn btn-secondary">Back to Events</a>
+  </div>
 </div>
 
 <section class="card" data-reveal>
@@ -28,6 +33,7 @@
   <form
     method="POST"
     action="{{ url_for('organizer_create_event') if mode == 'create' else url_for('organizer_edit_event', event_id=form_data.id) }}"
+    enctype="multipart/form-data"
     novalidate
     data-prevent-double-submit
   >
@@ -136,6 +142,101 @@
           required
         >
         <span class="form-help">Registration deadline must be on or before the event date.</span>
+      </div>
+
+      <div
+        class="form-group form-group-full"
+        id="eventCoverEditor"
+        data-category-covers='{{ {
+          "Technical": url_for("static", filename=cover_for_category("Technical")),
+          "Cultural": url_for("static", filename=cover_for_category("Cultural")),
+          "Sports": url_for("static", filename=cover_for_category("Sports")),
+          "Workshop": url_for("static", filename=cover_for_category("Workshop")),
+          "Other": url_for("static", filename=cover_for_category("Other"))
+        }|tojson }}'
+        data-initial-cover="{{ current_cover_src }}"
+      >
+        <div class="cover-editor-grid">
+          <div class="cover-controls-col">
+            <label class="form-label" for="cover_file">Event Poster / Cover Image (Optional)</label>
+
+            <label class="cover-dropzone" id="coverDropzone" for="cover_file">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="3"></rect>
+                <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                <polyline points="21 15 16 10 5 21"></polyline>
+              </svg>
+              <div>
+                <strong>Choose or drag &amp; drop an image</strong>
+                <span>PNG, JPG, WebP, or GIF (up to 2 MB) — shown on Home, Explore, and Student portals</span>
+              </div>
+              <input
+                type="file"
+                id="cover_file"
+                name="cover_file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                class="cover-file-input"
+              >
+            </label>
+            <div class="form-help" id="coverFileStatus" aria-live="polite"></div>
+
+            <div style="margin-top: 14px;">
+              <label class="form-label" for="cover_url">Or Paste External Image URL</label>
+              <input
+                type="url"
+                id="cover_url"
+                name="cover_url"
+                class="form-control"
+                value="{{ form_data.cover_image_url or '' }}"
+                placeholder="https://images.unsplash.com/..."
+                maxlength="500"
+              >
+              <span class="form-help">Optional <code>http://</code> or <code>https://</code> image link if not uploading a file.</span>
+            </div>
+
+            <div class="actions-row" style="margin-top: 12px;">
+              <label class="checkbox-pill" id="removeCoverWrap" {% if not has_custom_cover %}hidden{% endif %}>
+                <input type="checkbox" id="remove_cover" name="remove_cover" value="1">
+                <span>Remove custom cover &amp; use default category graphic</span>
+              </label>
+              <button type="button" class="btn btn-sm btn-secondary" id="clearSelectedCoverBtn" hidden>
+                Clear Selected File
+              </button>
+            </div>
+          </div>
+
+          <div class="event-preview-panel">
+            <span class="form-label" style="margin-bottom: 10px;">Live Website Card Preview</span>
+            <article class="event-card event-preview-card" id="eventCoverPreviewCard">
+              <div class="event-cover-box">
+                <img
+                  id="eventCoverPreviewImg"
+                  src="{{ current_cover_src }}"
+                  alt="Live event cover preview"
+                >
+                <div class="event-cover-overlay">
+                  <div class="actions-row" style="justify-content: space-between;">
+                    <span class="badge badge-purple" id="previewCategoryBadge">{{ form_data.category }}</span>
+                    <span class="badge badge-success" id="previewSeatsBadge">{{ form_data.max_participants or 50 }} Seats Left</span>
+                  </div>
+                  <span style="font-size: 0.78rem; color: #FFFFFF; font-weight: 600;" id="previewScheduleText">
+                    {{ form_data.event_date }} · {{ form_data.start_time }}
+                  </span>
+                </div>
+              </div>
+              <div class="event-card-body">
+                <div>
+                  <h3 id="previewTitleText">{{ form_data.title or 'Your Event Title Preview' }}</h3>
+                  <div class="event-meta-list">
+                    <div><strong>Venue:</strong> <span id="previewVenueText">{{ form_data.venue or 'Campus Auditorium' }}</span></div>
+                    <div><strong>Pass:</strong> Free Campus Pass</div>
+                  </div>
+                </div>
+                <span class="btn btn-sm btn-primary btn-block" style="pointer-events: none;">Explore Event</span>
+              </div>
+            </article>
+          </div>
+        </div>
       </div>
     </div>
 
