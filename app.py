@@ -1326,6 +1326,273 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
 
         return redirect(next_url)
 
+    @app.route("/student/registrations")
+    @role_required("student")
+    def student_registrations():
+        today_str = date.today().isoformat()
+        with transaction(app.config["DATABASE"]) as conn:
+            sync_past_events_status(conn)
+            student = _get_student_for_user(conn, g.current_user["id"])
+            if student is None:
+                abort(403)
+
+            rows = conn.execute(
+                """
+                SELECT r.id AS registration_id, r.status AS registration_status,
+                       r.registered_at, e.id AS event_id, e.title, e.category,
+                       e.venue, e.event_date, e.start_time, e.registration_deadline,
+                       e.status AS event_status,
+                       ea.status AS attendance_status
+                FROM registrations r
+                JOIN events e ON e.id = r.event_id
+                LEFT JOIN event_attendance ea ON ea.registration_id = r.id
+                WHERE r.student_id = ?
+                ORDER BY e.event_date DESC, r.registered_at DESC;
+                """,
+                (student["id"],),
+            ).fetchall()
+
+        registrations_list = []
+        for row in rows:
+            item = dict(row)
+            item["event_status"] = compute_effective_event_status(
+                item["event_date"], item["event_status"]
+            )
+            item["can_cancel"] = (
+                item["registration_status"] == "Registered"
+                and item["event_status"] == "Upcoming"
+                and today_str <= item["registration_deadline"]
+                and item["attendance_status"] is None
+            )
+            registrations_list.append(item)
+
+        return render_template(
+            "my_registrations.html",
+            active_nav="my_registrations",
+            registrations=registrations_list,
+        )
+
+    @app.route("/student/registrations/<int:reg_id>/cancel", methods=["POST"])
+    @role_required("student")
+    def student_cancel_registration(reg_id: int):
+        today_str = date.today().isoformat()
+        next_url = request.form.get("next") or url_for("student_registrations")
+        if not next_url.startswith("/"):
+            next_url = url_for("student_registrations")
+
+        with transaction(app.config["DATABASE"]) as conn:
+            sync_past_events_status(conn)
+            student = _get_student_for_user(conn, g.current_user["id"])
+            if student is None:
+                abort(403)
+
+            reg = conn.execute(
+                """
+                SELECT r.id, r.student_id, r.status AS reg_status,
+                       e.title, e.event_date, e.registration_deadline, e.status AS event_status
+                FROM registrations r
+                JOIN events e ON e.id = r.event_id
+                WHERE r.id = ?;
+                """,
+                (reg_id,),
+            ).fetchone()
+            if reg is None:
+                abort(404)
+            if reg["student_id"] != student["id"]:
+                abort(403)
+
+            effective_status = compute_effective_event_status(
+                reg["event_date"], reg["event_status"]
+            )
+            attendance_row = conn.execute(
+                "SELECT id FROM event_attendance WHERE registration_id = ?;",
+                (reg_id,),
+            ).fetchone()
+
+            if reg["reg_status"] == "Cancelled":
+                flash("This registration is already cancelled.", "info")
+            elif effective_status != "Upcoming":
+                flash(
+                    f"Cannot cancel registration for a {effective_status.lower()} event.",
+                    "danger",
+                )
+            elif today_str > reg["registration_deadline"]:
+                flash(
+                    "Cancellation failed: the registration deadline has already passed.",
+                    "danger",
+                )
+            elif attendance_row is not None:
+                flash(
+                    "Cannot cancel a registration after attendance has been recorded.",
+                    "danger",
+                )
+            else:
+                conn.execute(
+                    """
+                    UPDATE registrations
+                    SET status = 'Cancelled'
+                    WHERE id = ? AND student_id = ?;
+                    """,
+                    (reg_id, student["id"]),
+                )
+                flash(
+                    f"Your registration for '{reg['title']}' has been cancelled.",
+                    "info",
+                )
+
+        return redirect(next_url)
+
+    @app.route("/organizer/registrations")
+    @role_required("organizer")
+    def organizer_registrations():
+        selected_event_id = request.args.get("event_id", "").strip()
+        search_query = request.args.get("q", "").strip()
+
+        with transaction(app.config["DATABASE"]) as conn:
+            sync_past_events_status(conn)
+            events_rows = conn.execute(
+                """
+                SELECT e.id, e.title, e.category, e.event_date, e.start_time,
+                       e.venue, e.max_participants, e.status,
+                       COALESCE(SUM(CASE WHEN r.status = 'Registered' THEN 1 ELSE 0 END), 0) AS registered_count
+                FROM events e
+                LEFT JOIN registrations r ON r.event_id = e.id
+                GROUP BY e.id
+                ORDER BY e.event_date DESC, e.start_time ASC;
+                """
+            ).fetchall()
+
+        if selected_event_id.isdigit():
+            return redirect(
+                url_for(
+                    "organizer_event_registrations",
+                    event_id=int(selected_event_id),
+                    q=search_query,
+                )
+            )
+
+        events_list = []
+        for row in events_rows:
+            item = dict(row)
+            item["status"] = compute_effective_event_status(
+                item["event_date"], item["status"]
+            )
+            events_list.append(item)
+
+        return render_template(
+            "event_registrations.html",
+            active_nav="registrations",
+            event=None,
+            events=events_list,
+            registrations=[],
+            search_query=search_query,
+        )
+
+    @app.route("/organizer/events/<int:event_id>/registrations")
+    @role_required("organizer")
+    def organizer_event_registrations(event_id: int):
+        search_query = request.args.get("q", "").strip()
+
+        with transaction(app.config["DATABASE"]) as conn:
+            sync_past_events_status(conn)
+            event_row = conn.execute(
+                "SELECT * FROM events WHERE id = ?;", (event_id,)
+            ).fetchone()
+            if event_row is None:
+                abort(404)
+
+            events_rows = conn.execute(
+                """
+                SELECT e.id, e.title, e.category, e.event_date, e.start_time,
+                       e.venue, e.max_participants, e.status,
+                       COALESCE(SUM(CASE WHEN r.status = 'Registered' THEN 1 ELSE 0 END), 0) AS registered_count
+                FROM events e
+                LEFT JOIN registrations r ON r.event_id = e.id
+                GROUP BY e.id
+                ORDER BY e.event_date DESC, e.start_time ASC;
+                """
+            ).fetchall()
+
+            params: list[Any] = [event_id]
+            search_sql = ""
+            if search_query:
+                like_term = f"%{search_query}%"
+                search_sql = "AND (s.full_name LIKE ? OR s.roll_number LIKE ?)"
+                params.extend([like_term, like_term])
+
+            reg_rows = conn.execute(
+                f"""
+                SELECT r.id AS registration_id, r.status AS registration_status,
+                       r.registered_at, s.id AS student_id, s.full_name,
+                       s.roll_number, s.department, s.year, s.is_active AS student_active,
+                       ea.status AS attendance_status
+                FROM registrations r
+                JOIN students s ON s.id = r.student_id
+                LEFT JOIN event_attendance ea ON ea.registration_id = r.id
+                WHERE r.event_id = ?
+                  {search_sql}
+                ORDER BY r.registered_at DESC, s.roll_number ASC;
+                """,
+                params,
+            ).fetchall()
+
+        event_dict = dict(event_row)
+        event_dict["status"] = compute_effective_event_status(
+            event_dict["event_date"], event_dict["status"]
+        )
+        events_list = []
+        for row in events_rows:
+            item = dict(row)
+            item["status"] = compute_effective_event_status(
+                item["event_date"], item["status"]
+            )
+            events_list.append(item)
+
+        return render_template(
+            "event_registrations.html",
+            active_nav="registrations",
+            event=event_dict,
+            events=events_list,
+            registrations=[dict(r) for r in reg_rows],
+            search_query=search_query,
+        )
+
+    @app.route("/organizer/registrations/<int:reg_id>/remove", methods=["POST"])
+    @role_required("organizer")
+    def organizer_remove_registration(reg_id: int):
+        with transaction(app.config["DATABASE"]) as conn:
+            reg = conn.execute(
+                """
+                SELECT r.id, r.event_id, s.full_name
+                FROM registrations r
+                JOIN students s ON s.id = r.student_id
+                WHERE r.id = ?;
+                """,
+                (reg_id,),
+            ).fetchone()
+            if reg is None:
+                abort(404)
+
+            att = conn.execute(
+                "SELECT id FROM event_attendance WHERE registration_id = ?;",
+                (reg_id,),
+            ).fetchone()
+            if att is not None:
+                flash(
+                    f"Cannot remove {reg['full_name']}'s registration because attendance has already been recorded.",
+                    "danger",
+                )
+            else:
+                conn.execute("DELETE FROM registrations WHERE id = ?;", (reg_id,))
+                flash(
+                    f"Registration for '{reg['full_name']}' removed successfully.",
+                    "success",
+                )
+
+        return redirect(
+            url_for("organizer_event_registrations", event_id=reg["event_id"])
+        )
+
     return app
 
 
