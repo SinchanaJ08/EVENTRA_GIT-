@@ -1,0 +1,171 @@
+{% extends "base.html" %}
+
+{% block title %}Event Registrations | Eventra{% endblock %}
+{% block page_title %}Event Registrations{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2>{% if event %}Registrations – {{ event.title }}{% else %}Event Registrations{% endif %}</h2>
+    <p class="page-header-subtitle">Inspect event participants, search by student name or roll number, and manage registrations.</p>
+  </div>
+  <a href="{{ url_for('organizer_events') }}" class="btn btn-secondary">Back to Events</a>
+</div>
+
+<section class="card">
+  <form method="GET" action="{{ url_for('organizer_event_registrations', event_id=event.id) if event else url_for('organizer_registrations') }}" class="filter-bar">
+    {% if not event %}
+      <div class="filter-item">
+        <label class="form-label" for="eventSelect">Select Event</label>
+        <select id="eventSelect" name="event_id" class="form-control" required>
+          <option value="">Choose an event...</option>
+          {% for ev in events %}
+            <option value="{{ ev.id }}">{{ ev.title }} ({{ ev.event_date }}) – {{ ev.registered_count }}/{{ ev.max_participants }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    {% endif %}
+
+    <div class="filter-item">
+      <label class="form-label" for="searchStudent">Search Student</label>
+      <input
+        type="text"
+        id="searchStudent"
+        name="q"
+        class="form-control"
+        value="{{ search_query }}"
+        placeholder="Student name or roll number..."
+      >
+    </div>
+
+    <div class="filter-actions">
+      <button type="submit" class="btn btn-primary">{% if event %}Search{% else %}View Registrations{% endif %}</button>
+      {% if event and search_query %}
+        <a href="{{ url_for('organizer_event_registrations', event_id=event.id) }}" class="btn btn-secondary">Clear</a>
+      {% endif %}
+    </div>
+  </form>
+
+  {% if event %}
+    <div class="profile-banner">
+      <div>
+        <div class="profile-item-label">Event Date &amp; Venue</div>
+        <div class="profile-item-value">{{ event.event_date }} ({{ event.start_time }}) · {{ event.venue }}</div>
+      </div>
+      <div>
+        <div class="profile-item-label">Status</div>
+        <div class="profile-item-value">{{ event.status }}</div>
+      </div>
+      <div>
+        <div class="profile-item-label">Capacity</div>
+        <div class="profile-item-value">{{ event.max_participants }} Seats</div>
+      </div>
+    </div>
+
+    {% if registrations %}
+      <div class="table-responsive">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Student Name</th>
+              <th>Roll Number</th>
+              <th>Department &amp; Year</th>
+              <th>Status</th>
+              <th>Registered At</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for reg in registrations %}
+            <tr>
+              <td>
+                <strong>{{ reg.full_name }}</strong>
+                {% if reg.student_active == 0 %}
+                  <span class="badge badge-neutral">Archived</span>
+                {% endif %}
+              </td>
+              <td><span class="code-pill">{{ reg.roll_number }}</span></td>
+              <td>{{ reg.department }} · {{ reg.year }}</td>
+              <td>
+                {% if reg.registration_status == 'Registered' %}
+                  <span class="badge badge-success">Registered</span>
+                {% else %}
+                  <span class="badge badge-neutral">Cancelled</span>
+                {% endif %}
+              </td>
+              <td>{{ reg.registered_at }}</td>
+              <td>
+                {% if reg.attendance_status %}
+                  <span class="badge badge-purple">Attendance: {{ reg.attendance_status }}</span>
+                {% else %}
+                  <form method="POST" action="{{ url_for('organizer_remove_registration', reg_id=reg.registration_id) }}" class="inline-form" data-confirm="Remove registration for {{ reg.full_name }} ({{ reg.roll_number }})?">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-sm btn-danger-outline">Remove</button>
+                  </form>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty-state">
+        {% if search_query %}
+          <div class="empty-state-title">No registrations match "{{ search_query }}".</div>
+          <p class="empty-state-text">Try a different student name or roll number.</p>
+          <a href="{{ url_for('organizer_event_registrations', event_id=event.id) }}" class="btn btn-secondary">Show All</a>
+        {% else %}
+          <div class="empty-state-title">No students have registered for this event yet.</div>
+          <p class="empty-state-text">Registrations will appear here as students sign up.</p>
+        {% endif %}
+      </div>
+    {% endif %}
+  {% else %}
+    {% if events %}
+      <div class="table-responsive">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Event Title</th>
+              <th>Category</th>
+              <th>Date</th>
+              <th>Registered</th>
+              <th>Status</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for ev in events %}
+            <tr>
+              <td><strong>{{ ev.title }}</strong></td>
+              <td><span class="badge badge-purple">{{ ev.category }}</span></td>
+              <td>{{ ev.event_date }}</td>
+              <td>{{ ev.registered_count }} / {{ ev.max_participants }}</td>
+              <td>
+                {% if ev.status == 'Upcoming' %}
+                  <span class="badge badge-purple">Upcoming</span>
+                {% elif ev.status == 'Completed' %}
+                  <span class="badge badge-success">Completed</span>
+                {% else %}
+                  <span class="badge badge-danger">Cancelled</span>
+                {% endif %}
+              </td>
+              <td>
+                <a href="{{ url_for('organizer_event_registrations', event_id=ev.id) }}" class="btn btn-sm btn-light-purple">Manage Registrations</a>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <div class="empty-state-title">No events have been created yet.</div>
+        <p class="empty-state-text">Create an event first to view or manage student registrations.</p>
+        <a href="{{ url_for('organizer_create_event') }}" class="btn btn-primary">Create Event</a>
+      </div>
+    {% endif %}
+  {% endif %}
+</section>
+{% endblock %}
