@@ -48,15 +48,34 @@
       </div>
     {% endif %}
 
-    <form method="POST" action="{{ url_for('login') }}" novalidate>
+    <form method="POST" action="{{ url_for('login') }}" novalidate data-prevent-double-submit>
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
       <div class="form-group">
-        <label class="form-label" for="role">Role</label>
-        <select id="role" name="role" class="form-control" required>
-          <option value="organizer" {% if form_data.role == 'organizer' %}selected{% endif %}>Organizer (Faculty / Coordinator)</option>
-          <option value="student" {% if form_data.role == 'student' %}selected{% endif %}>Student</option>
-        </select>
+        <span class="form-label" id="login-role-label">Sign in as</span>
+        <div class="role-toggle-group" role="radiogroup" aria-labelledby="login-role-label">
+          <label class="role-toggle-option">
+            <input
+              type="radio"
+              id="role-organizer"
+              name="role"
+              value="organizer"
+              {% if form_data.role != 'student' %}checked{% endif %}
+              required
+            >
+            <span class="role-toggle-pill">Organizer</span>
+          </label>
+          <label class="role-toggle-option">
+            <input
+              type="radio"
+              id="role-student"
+              name="role"
+              value="student"
+              {% if form_data.role == 'student' %}checked{% endif %}
+            >
+            <span class="role-toggle-pill">Student</span>
+          </label>
+        </div>
       </div>
 
       <div class="form-group">
@@ -69,21 +88,31 @@
           value="{{ form_data.username }}"
           placeholder="Enter your username"
           required
+          autofocus
           autocomplete="username"
         >
       </div>
 
       <div class="form-group">
         <label class="form-label" for="password">Password</label>
-        <input
-          type="password"
-          id="password"
-          name="password"
-          class="form-control"
-          placeholder="Enter your password"
-          required
-          autocomplete="current-password"
-        >
+        <div class="password-input-wrap">
+          <input
+            type="password"
+            id="password"
+            name="password"
+            class="form-control"
+            placeholder="Enter your password"
+            required
+            autocomplete="current-password"
+          >
+          <button
+            type="button"
+            class="password-toggle-btn"
+            data-password-toggle="password"
+            aria-label="Show password"
+            aria-pressed="false"
+          >Show</button>
+        </div>
       </div>
 
       <button type="submit" class="btn btn-primary btn-block">Login</button>
