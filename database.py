@@ -149,13 +149,15 @@ def get_db_path(db_path: str | None = None) -> str:
     if db_path:
         return db_path
     env_path = os.environ.get("EVENTRA_DB_PATH")
-    if env_path:
-        return env_path
     pg_url = (
         os.environ.get("DATABASE_URL")
         or os.environ.get("POSTGRES_URL")
         or os.environ.get("POSTGRES_URL_NON_POOLING")
     )
+    if os.environ.get("VERCEL") and pg_url:
+        return pg_url
+    if env_path:
+        return env_path
     if pg_url:
         return pg_url
     if os.environ.get("VERCEL"):
