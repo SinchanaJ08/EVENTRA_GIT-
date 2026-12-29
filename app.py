@@ -460,20 +460,22 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     @app.route("/organizer/dashboard")
     @role_required("organizer")
     def organizer_dashboard():
-        with transaction(app.config["DATABASE"]) as conn:
+        conn = get_db_connection(app.config["DATABASE"])
+        try:
             sync_past_events_status(conn)
-            total_students = conn.execute(
-                "SELECT COUNT(*) AS total FROM students WHERE is_active = 1;"
-            ).fetchone()["total"]
-            total_events = conn.execute(
-                "SELECT COUNT(*) AS total FROM events;"
-            ).fetchone()["total"]
-            upcoming_events_count = conn.execute(
-                "SELECT COUNT(*) AS total FROM events WHERE status = 'Upcoming';"
-            ).fetchone()["total"]
-            total_registrations = conn.execute(
-                "SELECT COUNT(*) AS total FROM registrations WHERE status = 'Registered';"
-            ).fetchone()["total"]
+            counts = conn.execute(
+                """
+                SELECT
+                    (SELECT COUNT(*) FROM students WHERE is_active = 1) AS total_students,
+                    (SELECT COUNT(*) FROM events) AS total_events,
+                    (SELECT COUNT(*) FROM events WHERE status = 'Upcoming') AS upcoming_events_count,
+                    (SELECT COUNT(*) FROM registrations WHERE status = 'Registered') AS total_registrations;
+                """
+            ).fetchone()
+            total_students = counts["total_students"]
+            total_events = counts["total_events"]
+            upcoming_events_count = counts["upcoming_events_count"]
+            total_registrations = counts["total_registrations"]
 
             recent_events = conn.execute(
                 """
@@ -487,6 +489,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 LIMIT 6;
                 """
             ).fetchall()
+        finally:
+            conn.close()
 
         formatted_events = []
         for ev in recent_events:

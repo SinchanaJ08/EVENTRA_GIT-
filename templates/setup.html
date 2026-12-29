@@ -37,7 +37,7 @@
       </div>
     {% endif %}
 
-    <form method="POST" action="{{ url_for('setup') }}" novalidate>
+    <form method="POST" action="{{ url_for('setup') }}" novalidate data-prevent-double-submit>
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
       <div class="form-group">
@@ -50,6 +50,7 @@
           value="{{ form_data.full_name }}"
           placeholder="e.g., Dr. Ananya Menon"
           required
+          autofocus
           minlength="2"
           maxlength="100"
           autocomplete="name"
@@ -75,31 +76,49 @@
 
       <div class="form-group">
         <label class="form-label" for="password">Password</label>
-        <input
-          type="password"
-          id="password"
-          name="password"
-          class="form-control"
-          required
-          minlength="8"
-          maxlength="128"
-          autocomplete="new-password"
-        >
+        <div class="password-input-wrap">
+          <input
+            type="password"
+            id="password"
+            name="password"
+            class="form-control"
+            required
+            minlength="8"
+            maxlength="128"
+            autocomplete="new-password"
+          >
+          <button
+            type="button"
+            class="password-toggle-btn"
+            data-password-toggle="password"
+            aria-label="Show password"
+            aria-pressed="false"
+          >Show</button>
+        </div>
         <span class="form-help">Minimum 8 characters. Stored securely with cryptographic hashing.</span>
       </div>
 
       <div class="form-group">
         <label class="form-label" for="confirm_password">Confirm Password</label>
-        <input
-          type="password"
-          id="confirm_password"
-          name="confirm_password"
-          class="form-control"
-          required
-          minlength="8"
-          maxlength="128"
-          autocomplete="new-password"
-        >
+        <div class="password-input-wrap">
+          <input
+            type="password"
+            id="confirm_password"
+            name="confirm_password"
+            class="form-control"
+            required
+            minlength="8"
+            maxlength="128"
+            autocomplete="new-password"
+          >
+          <button
+            type="button"
+            class="password-toggle-btn"
+            data-password-toggle="confirm_password"
+            aria-label="Show password"
+            aria-pressed="false"
+          >Show</button>
+        </div>
         <span class="form-help" id="passwordMatchHint"></span>
       </div>
 

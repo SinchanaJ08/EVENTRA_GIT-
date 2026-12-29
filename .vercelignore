@@ -14,3 +14,4 @@ instance/
 .git/
 .vercel/
 tests/
+*.pptx

@@ -95,3 +95,56 @@ document.addEventListener("DOMContentLoaded", function () {
     confirmInput.addEventListener("input", updateMatchHint);
   }
 });
+
+(function () {
+  document.addEventListener("click", function (event) {
+    var toggleBtn = event.target.closest("[data-password-toggle]");
+    if (!toggleBtn) {
+      return;
+    }
+    var targetId = toggleBtn.getAttribute("data-password-toggle");
+    var input = targetId ? document.getElementById(targetId) : null;
+    if (!input) {
+      return;
+    }
+    var reveal = input.type === "password";
+    input.type = reveal ? "text" : "password";
+    toggleBtn.setAttribute("aria-pressed", reveal ? "true" : "false");
+    toggleBtn.setAttribute(
+      "aria-label",
+      reveal ? "Hide password" : "Show password"
+    );
+    toggleBtn.textContent = reveal ? "Hide" : "Show";
+  });
+
+  document.addEventListener("submit", function (event) {
+    var form = event.target;
+    if (!form || !form.matches || !form.matches("form[data-prevent-double-submit]")) {
+      return;
+    }
+    if (form.dataset.submitting === "true") {
+      event.preventDefault();
+      return;
+    }
+    form.dataset.submitting = "true";
+    var submitBtn = form.querySelector('button[type="submit"]');
+    if (submitBtn) {
+      submitBtn.dataset.originalText = submitBtn.textContent;
+      submitBtn.setAttribute("aria-busy", "true");
+      submitBtn.textContent = "Please wait...";
+    }
+  });
+
+  window.addEventListener("pageshow", function () {
+    document
+      .querySelectorAll("form[data-prevent-double-submit]")
+      .forEach(function (form) {
+        delete form.dataset.submitting;
+        var submitBtn = form.querySelector('button[type="submit"]');
+        if (submitBtn && submitBtn.dataset.originalText) {
+          submitBtn.textContent = submitBtn.dataset.originalText;
+          submitBtn.removeAttribute("aria-busy");
+        }
+      });
+  });
+})();

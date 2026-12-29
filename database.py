@@ -86,6 +86,25 @@ def _convert_qmark_to_pg(sql: str) -> str:
     return "".join(out)
 
 
+import threading
+
+_pg_thread_state = threading.local()
+
+
+def _evict_cached_pg_conn(dsn: str) -> None:
+    """Close and remove any thread-local cached psycopg connection for dsn."""
+    cache = getattr(_pg_thread_state, "conns", None)
+    if not cache:
+        return
+    cached = cache.pop(dsn, None)
+    if cached is not None:
+        try:
+            if not cached.closed:
+                cached.close()
+        except Exception:
+            pass
+
+
 class PostgresConnectionWrapper:
     """Connection adapter giving psycopg a sqlite3-compatible API."""
 
@@ -94,14 +113,33 @@ class PostgresConnectionWrapper:
     def __init__(self, dsn: str) -> None:
         if psycopg is None:
             raise RuntimeError("psycopg is required when using PostgreSQL.")
-        self._conn = psycopg.connect(dsn, autocommit=True, prepare_threshold=None)
+        self._dsn = dsn
+        self._conn = self._acquire_conn()
+        self._in_tx = False
+
+    def _acquire_conn(self) -> Any:
+        cache = getattr(_pg_thread_state, "conns", None)
+        if cache is None:
+            cache = {}
+            _pg_thread_state.conns = cache
+        conn = cache.get(self._dsn)
+        if conn is None or conn.closed or getattr(conn, "broken", False):
+            if conn is not None:
+                _evict_cached_pg_conn(self._dsn)
+            conn = psycopg.connect(self._dsn, autocommit=True, prepare_threshold=None)
+            cache[self._dsn] = conn
+        return conn
+
+    def _reconnect(self) -> None:
+        _evict_cached_pg_conn(self._dsn)
+        self._conn = self._acquire_conn()
         self._in_tx = False
 
     @property
     def in_transaction(self) -> bool:
         return self._in_tx
 
-    def execute(self, sql: str, params: Any = ()) -> PostgresCursorWrapper:
+    def _run_pg(self, sql: str, params: Any = ()) -> PostgresCursorWrapper:
         stripped = sql.strip().upper().rstrip(";")
         if stripped in ("BEGIN", "BEGIN IMMEDIATE"):
             self._conn.execute("BEGIN;")
@@ -129,8 +167,42 @@ class PostgresConnectionWrapper:
                 rows = []
         return PostgresCursorWrapper(rows, rowcount)
 
+    def execute(self, sql: str, params: Any = ()) -> PostgresCursorWrapper:
+        if self._conn.closed or getattr(self._conn, "broken", False):
+            if self._in_tx:
+                self._reconnect()
+                raise psycopg.OperationalError(
+                    "Database connection was lost mid-transaction."
+                )
+            self._reconnect()
+
+        stripped = sql.strip().upper().rstrip(";")
+        can_retry = (not self._in_tx) or stripped in ("BEGIN", "BEGIN IMMEDIATE")
+        try:
+            return self._run_pg(sql, params)
+        except (psycopg.OperationalError, psycopg.InterfaceError):
+            if not can_retry:
+                _evict_cached_pg_conn(self._dsn)
+                self._in_tx = False
+                raise
+            self._reconnect()
+            return self._run_pg(sql, params)
+
     def close(self) -> None:
-        self._conn.close()
+        """Reset any open transaction and keep the pooled connection reusable."""
+        if self._conn is None:
+            return
+        try:
+            if self._conn.closed or getattr(self._conn, "broken", False):
+                _evict_cached_pg_conn(self._dsn)
+            else:
+                tx_status = self._conn.info.transaction_status
+                if self._in_tx or tx_status != 0:
+                    self._conn.execute("ROLLBACK;")
+        except Exception:
+            _evict_cached_pg_conn(self._dsn)
+        finally:
+            self._in_tx = False
 
 
 def is_postgres_dsn(target: str) -> bool:
