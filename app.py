@@ -5,6 +5,7 @@ from __future__ import annotations
 import hmac
 import os
 import secrets
+import sqlite3
 from datetime import timedelta
 from functools import wraps
 from typing import Any, Callable
@@ -409,6 +410,316 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             },
             events=formatted_events,
         )
+
+    @app.route("/organizer/students")
+    @role_required("organizer")
+    def organizer_students():
+        search_query = request.args.get("q", "").strip()
+        conn = get_db_connection(app.config["DATABASE"])
+        try:
+            if search_query:
+                like_term = f"%{search_query}%"
+                students_rows = conn.execute(
+                    """
+                    SELECT s.id, s.full_name, s.roll_number, s.department, s.year,
+                           u.username
+                    FROM students s
+                    JOIN users u ON u.id = s.user_id
+                    WHERE s.is_active = 1
+                      AND (
+                        s.full_name LIKE ?
+                        OR s.roll_number LIKE ?
+                        OR s.department LIKE ?
+                      )
+                    ORDER BY s.roll_number ASC, s.id ASC;
+                    """,
+                    (like_term, like_term, like_term),
+                ).fetchall()
+            else:
+                students_rows = conn.execute(
+                    """
+                    SELECT s.id, s.full_name, s.roll_number, s.department, s.year,
+                           u.username
+                    FROM students s
+                    JOIN users u ON u.id = s.user_id
+                    WHERE s.is_active = 1
+                    ORDER BY s.roll_number ASC, s.id ASC;
+                    """
+                ).fetchall()
+        finally:
+            conn.close()
+
+        return render_template(
+            "students.html",
+            active_nav="students",
+            students=[dict(row) for row in students_rows],
+            search_query=search_query,
+        )
+
+    @app.route("/organizer/students/add", methods=["GET", "POST"])
+    @role_required("organizer")
+    def organizer_add_student():
+        form_data = {
+            "full_name": "",
+            "roll_number": "",
+            "department": "",
+            "year": ALLOWED_YEARS[0],
+            "username": "",
+        }
+        errors: list[str] = []
+
+        if request.method == "POST":
+            full_name = request.form.get("full_name", "").strip()
+            roll_number = request.form.get("roll_number", "").strip()
+            department = request.form.get("department", "").strip()
+            year = request.form.get("year", "").strip()
+            username = request.form.get("username", "").strip()
+            password = request.form.get("password", "")
+            confirm_password = request.form.get("confirm_password", "")
+
+            form_data = {
+                "full_name": full_name,
+                "roll_number": roll_number,
+                "department": department,
+                "year": year,
+                "username": username,
+            }
+
+            errors.extend(
+                validate_student_fields(
+                    full_name=full_name,
+                    roll_number=roll_number,
+                    department=department,
+                    year=year,
+                    username=username,
+                    password=password,
+                    confirm_password=confirm_password,
+                    require_password=True,
+                )
+            )
+
+            if not errors:
+                password_hash = generate_password_hash(password)
+                try:
+                    with transaction(app.config["DATABASE"]) as conn:
+                        dup_user = conn.execute(
+                            "SELECT id FROM users WHERE username = ?;",
+                            (username,),
+                        ).fetchone()
+                        if dup_user:
+                            errors.append("That username is already taken.")
+
+                        dup_roll = conn.execute(
+                            "SELECT id FROM students WHERE roll_number = ?;",
+                            (roll_number,),
+                        ).fetchone()
+                        if dup_roll:
+                            errors.append(
+                                "A student with that roll number already exists."
+                            )
+
+                        if not errors:
+                            cursor = conn.execute(
+                                """
+                                INSERT INTO users (username, password_hash, role, full_name, is_active)
+                                VALUES (?, ?, 'student', ?, 1);
+                                """,
+                                (username, password_hash, full_name),
+                            )
+                            user_id = cursor.lastrowid
+                            conn.execute(
+                                """
+                                INSERT INTO students (user_id, full_name, roll_number, department, year, is_active)
+                                VALUES (?, ?, ?, ?, ?, 1);
+                                """,
+                                (user_id, full_name, roll_number, department, year),
+                            )
+                except sqlite3.IntegrityError:
+                    errors.append(
+                        "Unable to create student because the username or roll number already exists."
+                    )
+
+                if not errors:
+                    flash(
+                        f"Student '{full_name}' ({roll_number}) added successfully.",
+                        "success",
+                    )
+                    return redirect(url_for("organizer_students"))
+
+        return render_template(
+            "add_student.html",
+            active_nav="students",
+            errors=errors,
+            form_data=form_data,
+            allowed_years=ALLOWED_YEARS,
+        )
+
+    @app.route("/organizer/students/<int:student_id>/edit", methods=["GET", "POST"])
+    @role_required("organizer")
+    def organizer_edit_student(student_id: int):
+        conn = get_db_connection(app.config["DATABASE"])
+        try:
+            student = conn.execute(
+                """
+                SELECT s.id, s.user_id, s.full_name, s.roll_number, s.department,
+                       s.year, u.username
+                FROM students s
+                JOIN users u ON u.id = s.user_id
+                WHERE s.id = ? AND s.is_active = 1;
+                """,
+                (student_id,),
+            ).fetchone()
+        finally:
+            conn.close()
+
+        if student is None:
+            abort(404)
+
+        form_data = dict(student)
+        errors: list[str] = []
+
+        if request.method == "POST":
+            full_name = request.form.get("full_name", "").strip()
+            roll_number = request.form.get("roll_number", "").strip()
+            department = request.form.get("department", "").strip()
+            year = request.form.get("year", "").strip()
+            username = request.form.get("username", "").strip()
+            password = request.form.get("password", "")
+            confirm_password = request.form.get("confirm_password", "")
+
+            form_data = {
+                "id": student_id,
+                "user_id": student["user_id"],
+                "full_name": full_name,
+                "roll_number": roll_number,
+                "department": department,
+                "year": year,
+                "username": username,
+            }
+
+            errors.extend(
+                validate_student_fields(
+                    full_name=full_name,
+                    roll_number=roll_number,
+                    department=department,
+                    year=year,
+                    username=username,
+                    password=password,
+                    confirm_password=confirm_password,
+                    require_password=False,
+                )
+            )
+
+            if not errors:
+                try:
+                    with transaction(app.config["DATABASE"]) as conn:
+                        dup_user = conn.execute(
+                            "SELECT id FROM users WHERE username = ? AND id != ?;",
+                            (username, student["user_id"]),
+                        ).fetchone()
+                        if dup_user:
+                            errors.append("That username is already taken.")
+
+                        dup_roll = conn.execute(
+                            "SELECT id FROM students WHERE roll_number = ? AND id != ?;",
+                            (roll_number, student_id),
+                        ).fetchone()
+                        if dup_roll:
+                            errors.append(
+                                "Another student with that roll number already exists."
+                            )
+
+                        if not errors:
+                            if password:
+                                password_hash = generate_password_hash(password)
+                                conn.execute(
+                                    """
+                                    UPDATE users
+                                    SET username = ?, full_name = ?, password_hash = ?
+                                    WHERE id = ?;
+                                    """,
+                                    (username, full_name, password_hash, student["user_id"]),
+                                )
+                            else:
+                                conn.execute(
+                                    """
+                                    UPDATE users
+                                    SET username = ?, full_name = ?
+                                    WHERE id = ?;
+                                    """,
+                                    (username, full_name, student["user_id"]),
+                                )
+
+                            conn.execute(
+                                """
+                                UPDATE students
+                                SET full_name = ?, roll_number = ?, department = ?, year = ?
+                                WHERE id = ?;
+                                """,
+                                (full_name, roll_number, department, year, student_id),
+                            )
+                except sqlite3.IntegrityError:
+                    errors.append(
+                        "Unable to update student because the username or roll number already exists."
+                    )
+
+                if not errors:
+                    flash(
+                        f"Student '{full_name}' updated successfully.",
+                        "success",
+                    )
+                    return redirect(url_for("organizer_students"))
+
+        return render_template(
+            "edit_student.html",
+            active_nav="students",
+            errors=errors,
+            form_data=form_data,
+            allowed_years=ALLOWED_YEARS,
+        )
+
+    @app.route("/organizer/students/<int:student_id>/delete", methods=["POST"])
+    @role_required("organizer")
+    def organizer_delete_student(student_id: int):
+        with transaction(app.config["DATABASE"]) as conn:
+            student = conn.execute(
+                """
+                SELECT id, user_id, full_name
+                FROM students
+                WHERE id = ? AND is_active = 1;
+                """,
+                (student_id,),
+            ).fetchone()
+            if student is None:
+                abort(404)
+
+            reg_count = conn.execute(
+                "SELECT COUNT(*) AS total FROM registrations WHERE student_id = ?;",
+                (student_id,),
+            ).fetchone()["total"]
+
+            if reg_count == 0:
+                conn.execute("DELETE FROM students WHERE id = ?;", (student_id,))
+                conn.execute("DELETE FROM users WHERE id = ?;", (student["user_id"],))
+                flash(
+                    f"Student '{student['full_name']}' and login account permanently deleted.",
+                    "success",
+                )
+            else:
+                conn.execute(
+                    "UPDATE students SET is_active = 0 WHERE id = ?;", (student_id,)
+                )
+                conn.execute(
+                    "UPDATE users SET is_active = 0 WHERE id = ?;",
+                    (student["user_id"],),
+                )
+                flash(
+                    f"Student '{student['full_name']}' was deactivated safely. "
+                    "Existing registration and attendance history has been preserved.",
+                    "info",
+                )
+
+        return redirect(url_for("organizer_students"))
 
     return app
 
