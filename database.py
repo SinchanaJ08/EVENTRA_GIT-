@@ -546,9 +546,32 @@ def _migration_002_preserve_compatibility(conn: Any) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_students_active ON students(is_active);")
 
 
+def _migration_003_event_cover_media(conn: Any) -> None:
+    """Add optional custom cover image URL and binary storage columns to events."""
+    is_pg = getattr(conn, "is_postgres", False)
+    blob_type = "BYTEA" if is_pg else "BLOB"
+    if not _column_exists(conn, "events", "cover_image_url"):
+        conn.execute(
+            "ALTER TABLE events ADD COLUMN cover_image_url TEXT NOT NULL DEFAULT '';"
+        )
+    if not _column_exists(conn, "events", "cover_image_data"):
+        conn.execute(
+            f"ALTER TABLE events ADD COLUMN cover_image_data {blob_type};"
+        )
+    if not _column_exists(conn, "events", "cover_image_mime"):
+        conn.execute(
+            "ALTER TABLE events ADD COLUMN cover_image_mime TEXT NOT NULL DEFAULT '';"
+        )
+    if not _column_exists(conn, "events", "cover_hash"):
+        conn.execute(
+            "ALTER TABLE events ADD COLUMN cover_hash TEXT NOT NULL DEFAULT '';"
+        )
+
+
 MIGRATIONS = [
     (1, "initial_schema", _migration_001_initial_schema),
     (2, "preserve_compatibility_columns", _migration_002_preserve_compatibility),
+    (3, "event_cover_media", _migration_003_event_cover_media),
 ]
 
 

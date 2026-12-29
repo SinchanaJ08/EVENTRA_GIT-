@@ -980,6 +980,170 @@ class EventraTestCase(unittest.TestCase):
         self.assertEqual(coord_post.status_code, 200)
         self.assertIn(b"harish@eventra.in", coord_post.data)
 
+    def test_09_custom_event_cover_upload_url_and_security(self) -> None:
+        self._setup_organizer(full_name="Sinchana J", username="Sinchanaj@eventra.in")
+        self._login(self.client, "organizer", "Sinchanaj@eventra.in", "OrganizerPass123")
+        self._add_student(
+            self.client, "Riya Sharma", "CS26-077", "CSE", "2nd Year", "riya@eventra.in"
+        )
+
+        # Valid 1x1 transparent PNG bytes
+        valid_png = (
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+            b"\x08\x06\x00\x00\x00\x1f\x15c4\x00\x00\x00\nIDATx\x9cc\x00\x01\x00"
+            b"\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+        )
+        next_week = (date.today() + timedelta(days=5)).isoformat()
+
+        # Reject fake SVG disguised as PNG & reject non-HTTP cover URLs
+        create_page = self.client.get("/organizer/events/create")
+        self.assertIn(b'enctype="multipart/form-data"', create_page.data)
+        bad_upload = self.client.post(
+            "/organizer/events/create",
+            data={
+                "csrf_token": extract_csrf(create_page.data),
+                "title": "Mastering Kali Linux",
+                "description": "Hands-on offensive security workshop and lab exercises.",
+                "category": "Workshop",
+                "venue": "4th Floor Lab Main Building",
+                "event_date": next_week,
+                "start_time": "10:00",
+                "registration_deadline": next_week,
+                "max_participants": "50",
+                "cover_file": (io.BytesIO(b"<svg onload=alert(1)></svg>"), "fake.png"),
+            },
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertIn(b"Unsupported image format", bad_upload.data)
+
+        bad_url = self.client.post(
+            "/organizer/events/create",
+            data={
+                "csrf_token": extract_csrf(bad_upload.data),
+                "title": "Mastering Kali Linux",
+                "description": "Hands-on offensive security workshop and lab exercises.",
+                "category": "Workshop",
+                "venue": "4th Floor Lab Main Building",
+                "event_date": next_week,
+                "start_time": "10:00",
+                "registration_deadline": next_week,
+                "max_participants": "50",
+                "cover_url": "javascript:alert(1)",
+            },
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertIn(b"must start with http:// or https://", bad_url.data)
+
+        # Create event with valid uploaded PNG poster
+        created = self.client.post(
+            "/organizer/events/create",
+            data={
+                "csrf_token": extract_csrf(bad_url.data),
+                "title": "Mastering Kali Linux",
+                "description": "Hands-on offensive security workshop and lab exercises.",
+                "category": "Workshop",
+                "venue": "4th Floor Lab Main Building",
+                "event_date": next_week,
+                "start_time": "10:00",
+                "registration_deadline": next_week,
+                "max_participants": "50",
+                "cover_file": (io.BytesIO(valid_png), "kali_poster.png"),
+            },
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertEqual(created.status_code, 200)
+        self.assertIn(b"/events/1/cover?v=", created.data)
+
+        # Cover endpoint serves raw PNG cleanly with nosniff header
+        media = self.client.get("/events/1/cover")
+        self.assertEqual(media.status_code, 200)
+        self.assertEqual(media.mimetype, "image/png")
+        self.assertEqual(media.data, valid_png)
+        self.assertEqual(media.headers.get("X-Content-Type-Options"), "nosniff")
+
+        # Website showcase, explore, detail, and student browse all render the custom image
+        for path in ("/", "/explore", "/explore/1"):
+            r = self.client.get(path)
+            self.assertEqual(r.status_code, 200)
+            self.assertIn(b"/events/1/cover?v=", r.data)
+
+        stu = self.app.test_client()
+        self._login(stu, "student", "riya@eventra.in", "StudentPass123")
+        for s_path in ("/student/events", "/student/events/1"):
+            r = stu.get(s_path)
+            self.assertEqual(r.status_code, 200)
+            self.assertIn(b"/events/1/cover?v=", r.data)
+
+        # Editing event title without re-uploading preserves existing uploaded poster
+        edit_page = self.client.get("/organizer/events/1/edit")
+        self.assertIn(b"Remove custom cover", edit_page.data)
+        edited = self.client.post(
+            "/organizer/events/1/edit",
+            data={
+                "csrf_token": extract_csrf(edit_page.data),
+                "title": "Mastering Kali Linux Pro",
+                "description": "Hands-on offensive security workshop and lab exercises.",
+                "category": "Workshop",
+                "venue": "4th Floor Lab Main Building",
+                "event_date": next_week,
+                "start_time": "10:00",
+                "registration_deadline": next_week,
+                "max_participants": "50",
+                "cover_url": "",
+            },
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertIn(b"Mastering Kali Linux Pro", edited.data)
+        self.assertIn(b"/events/1/cover?v=", edited.data)
+
+        # Switching to HTTPS URL updates cover and clearing via remove_cover reverts to default
+        url_swap = self.client.post(
+            "/organizer/events/1/edit",
+            data={
+                "csrf_token": extract_csrf(self.client.get("/organizer/events/1/edit").data),
+                "title": "Mastering Kali Linux Pro",
+                "description": "Hands-on offensive security workshop and lab exercises.",
+                "category": "Workshop",
+                "venue": "4th Floor Lab Main Building",
+                "event_date": next_week,
+                "start_time": "10:00",
+                "registration_deadline": next_week,
+                "max_participants": "50",
+                "cover_url": "https://cdn.example.edu/kali-banner.jpg",
+            },
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertIn(b"https://cdn.example.edu/kali-banner.jpg", url_swap.data)
+        redir_cover = self.client.get("/events/1/cover", follow_redirects=False)
+        self.assertEqual(redir_cover.status_code, 302)
+        self.assertEqual(
+            redir_cover.headers["Location"], "https://cdn.example.edu/kali-banner.jpg"
+        )
+
+        reset_cover = self.client.post(
+            "/organizer/events/1/edit",
+            data={
+                "csrf_token": extract_csrf(self.client.get("/organizer/events/1/edit").data),
+                "title": "Mastering Kali Linux Pro",
+                "description": "Hands-on offensive security workshop and lab exercises.",
+                "category": "Workshop",
+                "venue": "4th Floor Lab Main Building",
+                "event_date": next_week,
+                "start_time": "10:00",
+                "registration_deadline": next_week,
+                "max_participants": "50",
+                "remove_cover": "1",
+            },
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertIn(b"/static/images/covers/workshop.jpg", reset_cover.data)
+
 
 if __name__ == "__main__":
     unittest.main()

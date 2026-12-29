@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import re
 from datetime import date, datetime
+from urllib.parse import urlparse
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_.@-]{3,80}$")
 ROLL_NUMBER_RE = re.compile(r"^[A-Za-z0-9/_-]{2,30}$")
+MAX_EVENT_IMAGE_BYTES = 2 * 1024 * 1024  # 2 MB stored DB limit per cover image
 
 ALLOWED_ROLES = ("organizer", "student")
 ALLOWED_YEARS = (
@@ -158,3 +160,38 @@ def validate_event_fields(
         errors.append("Maximum participants must be a valid positive integer.")
 
     return errors, seat_limit
+
+
+def validate_cover_image_url(url: str) -> str | None:
+    """Validate an optional external HTTP/HTTPS image URL and return error message if invalid."""
+    if not url:
+        return None
+    if len(url) > 500 or any(ch.isspace() for ch in url):
+        return "Cover image URL must be 500 characters or fewer with no spaces."
+    parsed = urlparse(url)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+        return "Cover image URL must start with http:// or https://."
+    return None
+
+
+def inspect_uploaded_image(raw_bytes: bytes) -> tuple[str | None, str | None]:
+    """Validate uploaded image size and magic bytes. Returns (mime_type, error_message)."""
+    if not raw_bytes:
+        return None, "Uploaded image file is empty."
+    if len(raw_bytes) > MAX_EVENT_IMAGE_BYTES:
+        return (
+            None,
+            "Uploaded image is too large. Please keep cover images under 2 MB.",
+        )
+    if raw_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png", None
+    if raw_bytes.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg", None
+    if raw_bytes.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif", None
+    if len(raw_bytes) >= 12 and raw_bytes[:4] == b"RIFF" and raw_bytes[8:12] == b"WEBP":
+        return "image/webp", None
+    return (
+        None,
+        "Unsupported image format. Please upload a PNG, JPG, WebP, or GIF image.",
+    )
