@@ -10,9 +10,25 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
   {% block extra_head %}{% endblock %}
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='2.4') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='2.5') }}">
 </head>
 <body>
+  <div class="app-preloader no-print" id="appPreloader" aria-hidden="true">
+    <div class="app-preloader-inner">
+      <div class="preloader-orbit-box">
+        <span class="preloader-ring preloader-ring-outer"></span>
+        <span class="preloader-ring preloader-ring-inner"></span>
+        <span class="preloader-emblem">
+          <img src="{{ url_for('static', filename='images/eventra-logo-badge.png') }}" alt="">
+        </span>
+      </div>
+      <div class="preloader-brand">Eventra</div>
+      <div class="preloader-sub">Events made effortless.</div>
+      <div class="preloader-bar-track">
+        <div class="preloader-bar-fill"></div>
+      </div>
+    </div>
+  </div>
   <div class="scroll-progress-bar no-print" id="scrollProgressBar" aria-hidden="true"></div>
   <div class="route-loader-bar is-entering no-print" id="routeLoaderBar" aria-hidden="true"></div>
   <div class="eventra-loader-pill is-visible no-print" id="eventraLoaderPill" role="status" aria-live="polite" aria-hidden="false">
@@ -257,7 +273,7 @@
   </div>
 
   {% block modals %}{% endblock %}
-  <script src="{{ url_for('static', filename='js/script.js', v='2.4') }}"></script>
+  <script src="{{ url_for('static', filename='js/script.js', v='2.5') }}"></script>
   {% block extra_scripts %}{% endblock %}
 </body>
 </html>

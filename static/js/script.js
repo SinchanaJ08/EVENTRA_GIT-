@@ -577,11 +577,19 @@
   }
 
   function initPageLoader() {
+    var preloader = document.getElementById("appPreloader");
     var bar = document.getElementById("routeLoaderBar");
     var pill = document.getElementById("eventraLoaderPill");
     var pillText = document.getElementById("eventraLoaderText");
     var safetyTimer = null;
     var enterTimer = null;
+
+    function hidePreloader() {
+      if (preloader) {
+        preloader.classList.add("is-hidden");
+        preloader.setAttribute("aria-hidden", "true");
+      }
+    }
 
     function startLoader(label) {
       if (enterTimer) {
@@ -612,6 +620,7 @@
         window.clearTimeout(enterTimer);
         enterTimer = null;
       }
+      hidePreloader();
       if (bar) {
         bar.classList.remove("is-loading");
         bar.classList.remove("is-entering");
@@ -625,11 +634,13 @@
     window.__eventraStartLoader = startLoader;
     window.__eventraStopLoader = stopLoader;
 
-    // Show crisp initial top sweep + pill briefly on page entry, then settle cleanly
     if (prefersReducedMotion) {
       stopLoader();
     } else {
-      enterTimer = window.setTimeout(stopLoader, 540);
+      // Hold branded preloader briefly (~880ms) so the progress & orbital animation complete cleanly
+      enterTimer = window.setTimeout(stopLoader, 880);
+      // Failsafe cleanup even if timers pause momentarily
+      window.setTimeout(hidePreloader, 2600);
     }
 
     document.addEventListener("click", function (e) {

@@ -797,6 +797,7 @@ class EventraTestCase(unittest.TestCase):
         self.assertIn(b"/student/login", landing.data)
         self.assertIn(b"/teacher/login", landing.data)
         self.assertIn(b"scrollProgressBar", landing.data)
+        self.assertIn(b"appPreloader", landing.data)
         self.assertIn(b"routeLoaderBar", landing.data)
         self.assertIn(b"eventraLoaderPill", landing.data)
 
