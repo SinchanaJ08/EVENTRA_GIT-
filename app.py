@@ -24,6 +24,7 @@ from flask import (
     session,
     url_for,
 )
+from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from database import (
@@ -157,6 +158,7 @@ def _build_report_where(filters: dict[str, str]) -> tuple[str, list[Any]]:
 def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     """Create and configure the Eventra Flask application."""
     app = Flask(__name__)
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)  # type: ignore[method-assign]
 
     db_path = (
         test_config.get("DATABASE")
@@ -298,6 +300,15 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             ),
             500,
         )
+
+    @app.route("/health")
+    def health():
+        conn = get_db_connection(app.config["DATABASE"])
+        try:
+            conn.execute("SELECT 1;").fetchone()
+        finally:
+            conn.close()
+        return {"status": "ok"}, 200
 
     @app.route("/")
     def index():
@@ -2193,4 +2204,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
 app = create_app()
 
 if __name__ == "__main__":
-    app.run(debug=os.environ.get("FLASK_DEBUG") == "1")
+    app.run(
+        host=os.environ.get("FLASK_HOST", "127.0.0.1"),
+        port=int(os.environ.get("PORT", "5000")),
+        debug=os.environ.get("FLASK_DEBUG") == "1",
+    )

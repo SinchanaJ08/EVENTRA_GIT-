@@ -140,6 +140,10 @@ class EventraTestCase(unittest.TestCase):
         )
 
     def test_01_empty_database_and_foreign_keys_on_start(self) -> None:
+        health_resp = self.client.get("/health")
+        self.assertEqual(health_resp.status_code, 200)
+        self.assertEqual(health_resp.get_json(), {"status": "ok"})
+
         conn = get_db_connection(self.db_path)
         try:
             fk_enabled = conn.execute("PRAGMA foreign_keys;").fetchone()[0]
