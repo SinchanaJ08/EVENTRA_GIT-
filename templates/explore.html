@@ -32,7 +32,8 @@
         {% elif setup_required %}
           <a href="{{ url_for('setup') }}" class="btn btn-primary btn-sm">Initial Setup</a>
         {% else %}
-          <a href="{{ url_for('login', role='student') }}" class="btn btn-primary btn-sm">Student Sign In</a>
+          <a href="{{ url_for('student_login') }}" class="btn btn-secondary btn-sm">Student Login</a>
+          <a href="{{ url_for('teacher_login') }}" class="btn btn-primary btn-sm">Teacher Login</a>
         {% endif %}
       </div>
     </div>
@@ -203,7 +204,7 @@
           {% elif setup_required %}
             <a href="{{ url_for('setup') }}" class="btn btn-primary">Run Initial Setup</a>
           {% else %}
-            <a href="{{ url_for('login', role='organizer') }}" class="btn btn-primary">Organizer Sign In</a>
+            <a href="{{ url_for('teacher_login') }}" class="btn btn-primary">Teacher / Organizer Login</a>
           {% endif %}
         </div>
       {% endif %}

@@ -12,7 +12,8 @@
   {% block extra_head %}{% endblock %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
-<body class="{% block body_class %}{% endblock %}">
+<body>
+  <div class="scroll-progress-bar no-print" id="scrollProgressBar" aria-hidden="true"></div>
   <div class="aurora-canvas no-print" aria-hidden="true">
     <div class="aurora-orb aurora-orb-1" data-parallax="0.06"></div>
     <div class="aurora-orb aurora-orb-2" data-parallax="-0.08"></div>
