@@ -7,7 +7,6 @@ import hmac
 import io
 import os
 import secrets
-import sqlite3
 from datetime import date, timedelta
 from functools import wraps
 from typing import Any, Callable
@@ -29,11 +28,15 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from database import (
     BASE_DIR,
+    DB_INTEGRITY_ERRORS,
     compute_effective_event_status,
     get_db_connection,
     get_db_path,
     has_event_started,
     init_db,
+    insert_returning_id,
+    local_timestamp,
+    lock_event_for_registration,
     sync_past_events_status,
     transaction,
 )
@@ -90,7 +93,7 @@ def _organizer_exists(db_path: str) -> bool:
         conn.close()
 
 
-def _get_student_for_user(conn: sqlite3.Connection, user_id: int) -> sqlite3.Row | None:
+def _get_student_for_user(conn: Any, user_id: int) -> Any:
     """Fetch the active student profile linked to an authenticated user ID."""
     return conn.execute(
         """
@@ -358,19 +361,22 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
 
             if not errors:
                 password_hash = generate_password_hash(password)
-                with transaction(app.config["DATABASE"]) as conn:
-                    existing = conn.execute(
-                        "SELECT COUNT(*) AS total FROM users WHERE role = 'organizer';"
-                    ).fetchone()
-                    if existing and existing["total"] > 0:
-                        abort(403)
-                    conn.execute(
-                        """
-                        INSERT INTO users (username, password_hash, role, full_name, is_active)
-                        VALUES (?, ?, 'organizer', ?, 1);
-                        """,
-                        (username, password_hash, full_name),
-                    )
+                try:
+                    with transaction(app.config["DATABASE"]) as conn:
+                        existing = conn.execute(
+                            "SELECT COUNT(*) AS total FROM users WHERE role = 'organizer';"
+                        ).fetchone()
+                        if existing and existing["total"] > 0:
+                            abort(403)
+                        conn.execute(
+                            """
+                            INSERT INTO users (username, password_hash, role, full_name, is_active)
+                            VALUES (?, ?, 'organizer', ?, 1);
+                            """,
+                            (username, password_hash, full_name),
+                        )
+                except DB_INTEGRITY_ERRORS:
+                    abort(403)
                 flash(
                     "Organizer account created successfully. Please log in to continue.",
                     "success",
@@ -413,7 +419,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                         """
                         SELECT id, username, password_hash, role, full_name, is_active
                         FROM users
-                        WHERE username = ? AND role = ?;
+                        WHERE LOWER(username) = LOWER(?) AND role = ?;
                         """,
                         (username, role),
                     ).fetchone()
@@ -518,9 +524,9 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     JOIN users u ON u.id = s.user_id
                     WHERE s.is_active = 1
                       AND (
-                        s.full_name LIKE ?
-                        OR s.roll_number LIKE ?
-                        OR s.department LIKE ?
+                        LOWER(s.full_name) LIKE LOWER(?)
+                        OR LOWER(s.roll_number) LIKE LOWER(?)
+                        OR LOWER(s.department) LIKE LOWER(?)
                       )
                     ORDER BY s.roll_number ASC, s.id ASC;
                     """,
@@ -594,14 +600,14 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 try:
                     with transaction(app.config["DATABASE"]) as conn:
                         dup_user = conn.execute(
-                            "SELECT id FROM users WHERE username = ?;",
+                            "SELECT id FROM users WHERE LOWER(username) = LOWER(?);",
                             (username,),
                         ).fetchone()
                         if dup_user:
                             errors.append("That username is already taken.")
 
                         dup_roll = conn.execute(
-                            "SELECT id FROM students WHERE roll_number = ?;",
+                            "SELECT id FROM students WHERE LOWER(roll_number) = LOWER(?);",
                             (roll_number,),
                         ).fetchone()
                         if dup_roll:
@@ -610,14 +616,14 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                             )
 
                         if not errors:
-                            cursor = conn.execute(
+                            user_id = insert_returning_id(
+                                conn,
                                 """
                                 INSERT INTO users (username, password_hash, role, full_name, is_active)
                                 VALUES (?, ?, 'student', ?, 1);
                                 """,
                                 (username, password_hash, full_name),
                             )
-                            user_id = cursor.lastrowid
                             conn.execute(
                                 """
                                 INSERT INTO students (user_id, full_name, roll_number, department, year, is_active)
@@ -625,7 +631,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                                 """,
                                 (user_id, full_name, roll_number, department, year),
                             )
-                except sqlite3.IntegrityError:
+                except DB_INTEGRITY_ERRORS:
                     errors.append(
                         "Unable to create student because the username or roll number already exists."
                     )
@@ -705,14 +711,14 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 try:
                     with transaction(app.config["DATABASE"]) as conn:
                         dup_user = conn.execute(
-                            "SELECT id FROM users WHERE username = ? AND id != ?;",
+                            "SELECT id FROM users WHERE LOWER(username) = LOWER(?) AND id != ?;",
                             (username, student["user_id"]),
                         ).fetchone()
                         if dup_user:
                             errors.append("That username is already taken.")
 
                         dup_roll = conn.execute(
-                            "SELECT id FROM students WHERE roll_number = ? AND id != ?;",
+                            "SELECT id FROM students WHERE LOWER(roll_number) = LOWER(?) AND id != ?;",
                             (roll_number, student_id),
                         ).fetchone()
                         if dup_roll:
@@ -749,7 +755,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                                 """,
                                 (full_name, roll_number, department, year, student_id),
                             )
-                except sqlite3.IntegrityError:
+                except DB_INTEGRITY_ERRORS:
                     errors.append(
                         "Unable to update student because the username or roll number already exists."
                     )
@@ -962,7 +968,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                                     g.current_user["id"],
                                 ),
                             )
-                except sqlite3.IntegrityError:
+                except DB_INTEGRITY_ERRORS:
                     errors.append(
                         "An event with the same title, date, and venue already exists."
                     )
@@ -1087,7 +1093,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                                     event_id,
                                 ),
                             )
-                except sqlite3.IntegrityError:
+                except DB_INTEGRITY_ERRORS:
                     errors.append(
                         "Another event with the same title, date, and venue already exists."
                     )
@@ -1216,7 +1222,9 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 params.append(category_filter)
             if search_query:
                 like_term = f"%{search_query}%"
-                clauses.append("(e.title LIKE ? OR e.venue LIKE ? OR e.description LIKE ?)")
+                clauses.append(
+                    "(LOWER(e.title) LIKE LOWER(?) OR LOWER(e.venue) LIKE LOWER(?) OR LOWER(e.description) LIKE LOWER(?))"
+                )
                 params.extend([like_term, like_term, like_term])
 
             where_sql = " AND ".join(clauses)
@@ -1278,7 +1286,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 LEFT JOIN registrations r_all ON r_all.event_id = e.id
                 LEFT JOIN registrations r_me ON r_me.event_id = e.id AND r_me.student_id = ?
                 WHERE e.id = ?
-                GROUP BY e.id;
+                GROUP BY e.id, u.id;
                 """,
                 (student["id"], student["id"], event_id),
             ).fetchone()
@@ -1317,14 +1325,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             if student is None:
                 abort(403)
 
-            event_row = conn.execute(
-                """
-                SELECT id, title, event_date, registration_deadline, max_participants, status
-                FROM events
-                WHERE id = ?;
-                """,
-                (event_id,),
-            ).fetchone()
+            event_row = lock_event_for_registration(conn, event_id)
             if event_row is None:
                 abort(404)
 
@@ -1373,22 +1374,23 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 )
                 return redirect(next_url)
 
+            now_ts = local_timestamp()
             if existing_reg:
                 conn.execute(
                     """
                     UPDATE registrations
-                    SET status = 'Registered', registered_at = datetime('now', 'localtime')
+                    SET status = 'Registered', registered_at = ?
                     WHERE id = ?;
                     """,
-                    (existing_reg["id"],),
+                    (now_ts, existing_reg["id"]),
                 )
             else:
                 conn.execute(
                     """
                     INSERT INTO registrations (student_id, event_id, status, registered_at)
-                    VALUES (?, ?, 'Registered', datetime('now', 'localtime'));
+                    VALUES (?, ?, 'Registered', ?);
                     """,
-                    (student["id"], event_id),
+                    (student["id"], event_id, now_ts),
                 )
 
             flash(
@@ -1559,7 +1561,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     JOIN events e ON e.id = r.event_id
                     JOIN students s ON s.id = r.student_id
                     LEFT JOIN event_attendance ea ON ea.registration_id = r.id
-                    WHERE s.full_name LIKE ? OR s.roll_number LIKE ?
+                    WHERE LOWER(s.full_name) LIKE LOWER(?) OR LOWER(s.roll_number) LIKE LOWER(?)
                     ORDER BY e.event_date DESC, r.registered_at DESC;
                     """,
                     (like_term, like_term),
@@ -1614,7 +1616,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             search_sql = ""
             if search_query:
                 like_term = f"%{search_query}%"
-                search_sql = "AND (s.full_name LIKE ? OR s.roll_number LIKE ?)"
+                search_sql = "AND (LOWER(s.full_name) LIKE LOWER(?) OR LOWER(s.roll_number) LIKE LOWER(?))"
                 params.extend([like_term, like_term])
 
             reg_rows = conn.execute(
@@ -1763,6 +1765,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                         )
                     updates.append((reg_id, status_val))
 
+                now_ts = local_timestamp()
                 present_count = 0
                 for reg_id, status_val in updates:
                     if status_val == "Present":
@@ -1770,13 +1773,13 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     conn.execute(
                         """
                         INSERT INTO event_attendance (registration_id, status, marked_by, marked_at)
-                        VALUES (?, ?, ?, datetime('now', 'localtime'))
+                        VALUES (?, ?, ?, ?)
                         ON CONFLICT(registration_id) DO UPDATE SET
                             status = excluded.status,
                             marked_by = excluded.marked_by,
                             marked_at = excluded.marked_at;
                         """,
-                        (reg_id, status_val, g.current_user["id"]),
+                        (reg_id, status_val, g.current_user["id"], now_ts),
                     )
 
             flash(
