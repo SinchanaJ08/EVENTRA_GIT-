@@ -863,6 +863,68 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             login_mode=login_mode,
         )
 
+    def _create_student_account(
+        full_name: str,
+        roll_number: str,
+        department: str,
+        year: str,
+        username: str,
+        password: str,
+        confirm_password: str,
+    ) -> list[str]:
+        """Validate inputs and create a student user + linked profile atomically."""
+        errors = validate_student_fields(
+            full_name=full_name,
+            roll_number=roll_number,
+            department=department,
+            year=year,
+            username=username,
+            password=password,
+            confirm_password=confirm_password,
+            require_password=True,
+        )
+        if errors:
+            return errors
+
+        password_hash = generate_password_hash(password)
+        try:
+            with transaction(app.config["DATABASE"]) as conn:
+                dup_user = conn.execute(
+                    "SELECT id FROM users WHERE LOWER(username) = LOWER(?);",
+                    (username,),
+                ).fetchone()
+                if dup_user:
+                    errors.append("That username or login ID is already taken.")
+
+                dup_roll = conn.execute(
+                    "SELECT id FROM students WHERE LOWER(roll_number) = LOWER(?);",
+                    (roll_number,),
+                ).fetchone()
+                if dup_roll:
+                    errors.append("A student with that roll number already exists.")
+
+                if not errors:
+                    user_id = insert_returning_id(
+                        conn,
+                        """
+                        INSERT INTO users (username, password_hash, role, full_name, is_active)
+                        VALUES (?, ?, 'student', ?, 1);
+                        """,
+                        (username, password_hash, full_name),
+                    )
+                    conn.execute(
+                        """
+                        INSERT INTO students (user_id, full_name, roll_number, department, year, is_active)
+                        VALUES (?, ?, ?, ?, ?, 1);
+                        """,
+                        (user_id, full_name, roll_number, department, year),
+                    )
+        except DB_INTEGRITY_ERRORS:
+            errors.append(
+                "Unable to create account because the username or roll number already exists."
+            )
+        return errors
+
     @app.route("/login", methods=["GET", "POST"])
     def login():
         return _handle_login(None)
@@ -871,6 +933,67 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     def student_login():
         return _handle_login("student")
 
+    @app.route("/student/register", methods=["GET", "POST"])
+    @app.route("/register", methods=["GET", "POST"])
+    def student_register():
+        if not _organizer_exists(app.config["DATABASE"]):
+            return redirect(url_for("setup"))
+
+        if g.current_user:
+            if g.current_user["role"] == "organizer":
+                return redirect(url_for("organizer_dashboard"))
+            if "student_dashboard" in app.view_functions:
+                return redirect(url_for("student_dashboard"))
+
+        form_data = {
+            "full_name": "",
+            "roll_number": "",
+            "department": "",
+            "year": ALLOWED_YEARS[0],
+            "username": "",
+        }
+        errors: list[str] = []
+
+        if request.method == "POST":
+            full_name = request.form.get("full_name", "").strip()
+            roll_number = request.form.get("roll_number", "").strip()
+            department = request.form.get("department", "").strip()
+            year = request.form.get("year", "").strip()
+            username = request.form.get("username", "").strip()
+            password = request.form.get("password", "")
+            confirm_password = request.form.get("confirm_password", "")
+
+            form_data = {
+                "full_name": full_name,
+                "roll_number": roll_number,
+                "department": department,
+                "year": year,
+                "username": username,
+            }
+
+            errors = _create_student_account(
+                full_name=full_name,
+                roll_number=roll_number,
+                department=department,
+                year=year,
+                username=username,
+                password=password,
+                confirm_password=confirm_password,
+            )
+            if not errors:
+                flash(
+                    f"Account created for {full_name}! Please sign in to continue.",
+                    "success",
+                )
+                return redirect(url_for("student_login"))
+
+        return render_template(
+            "register.html",
+            errors=errors,
+            form_data=form_data,
+            allowed_years=ALLOWED_YEARS,
+        )
+
     @app.route("/teacher/login", methods=["GET", "POST"])
     def teacher_login():
         return _handle_login("organizer")
@@ -878,6 +1001,79 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     @app.route("/organizer/login")
     def organizer_login():
         return redirect(url_for("teacher_login"))
+
+    @app.route("/organizer/coordinators", methods=["GET", "POST"])
+    @role_required("organizer")
+    def organizer_coordinators():
+        form_data = {"full_name": "", "username": ""}
+        errors: list[str] = []
+
+        if request.method == "POST":
+            full_name = request.form.get("full_name", "").strip()
+            username = request.form.get("username", "").strip()
+            password = request.form.get("password", "")
+            confirm_password = request.form.get("confirm_password", "")
+            form_data = {"full_name": full_name, "username": username}
+
+            if len(full_name) < 2 or len(full_name) > 100:
+                errors.append("Full name must be between 2 and 100 characters.")
+            username_err = validate_username(username)
+            if username_err:
+                errors.append(username_err)
+            errors.extend(validate_password(password, confirm_password))
+
+            if not errors:
+                password_hash = generate_password_hash(password)
+                try:
+                    with transaction(app.config["DATABASE"]) as conn:
+                        dup = conn.execute(
+                            "SELECT id FROM users WHERE LOWER(username) = LOWER(?);",
+                            (username,),
+                        ).fetchone()
+                        if dup:
+                            errors.append(
+                                "That username or login ID already exists."
+                            )
+                        else:
+                            conn.execute(
+                                """
+                                INSERT INTO users (username, password_hash, role, full_name, is_active)
+                                VALUES (?, ?, 'organizer', ?, 1);
+                                """,
+                                (username, password_hash, full_name),
+                            )
+                except DB_INTEGRITY_ERRORS:
+                    errors.append(
+                        "Unable to create coordinator account because that login ID already exists."
+                    )
+
+                if not errors:
+                    flash(
+                        f"Teacher / Admin account '{username}' created successfully.",
+                        "success",
+                    )
+                    return redirect(url_for("organizer_coordinators"))
+
+        conn = get_db_connection(app.config["DATABASE"])
+        try:
+            coordinators = conn.execute(
+                """
+                SELECT id, username, full_name, is_active, created_at
+                FROM users
+                WHERE role = 'organizer'
+                ORDER BY id ASC;
+                """
+            ).fetchall()
+        finally:
+            conn.close()
+
+        return render_template(
+            "coordinators.html",
+            active_nav="coordinators",
+            coordinators=[dict(c) for c in coordinators],
+            errors=errors,
+            form_data=form_data,
+        )
 
     @app.route("/logout", methods=["POST"])
     def logout():
@@ -1089,7 +1285,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             }
 
             errors.extend(
-                validate_student_fields(
+                _create_student_account(
                     full_name=full_name,
                     roll_number=roll_number,
                     department=department,
@@ -1097,57 +1293,14 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     username=username,
                     password=password,
                     confirm_password=confirm_password,
-                    require_password=True,
                 )
             )
-
             if not errors:
-                password_hash = generate_password_hash(password)
-                try:
-                    with transaction(app.config["DATABASE"]) as conn:
-                        dup_user = conn.execute(
-                            "SELECT id FROM users WHERE LOWER(username) = LOWER(?);",
-                            (username,),
-                        ).fetchone()
-                        if dup_user:
-                            errors.append("That username is already taken.")
-
-                        dup_roll = conn.execute(
-                            "SELECT id FROM students WHERE LOWER(roll_number) = LOWER(?);",
-                            (roll_number,),
-                        ).fetchone()
-                        if dup_roll:
-                            errors.append(
-                                "A student with that roll number already exists."
-                            )
-
-                        if not errors:
-                            user_id = insert_returning_id(
-                                conn,
-                                """
-                                INSERT INTO users (username, password_hash, role, full_name, is_active)
-                                VALUES (?, ?, 'student', ?, 1);
-                                """,
-                                (username, password_hash, full_name),
-                            )
-                            conn.execute(
-                                """
-                                INSERT INTO students (user_id, full_name, roll_number, department, year, is_active)
-                                VALUES (?, ?, ?, ?, ?, 1);
-                                """,
-                                (user_id, full_name, roll_number, department, year),
-                            )
-                except DB_INTEGRITY_ERRORS:
-                    errors.append(
-                        "Unable to create student because the username or roll number already exists."
-                    )
-
-                if not errors:
-                    flash(
-                        f"Student '{full_name}' ({roll_number}) added successfully.",
-                        "success",
-                    )
-                    return redirect(url_for("organizer_students"))
+                flash(
+                    f"Student '{full_name}' ({roll_number}) added successfully.",
+                    "success",
+                )
+                return redirect(url_for("organizer_students"))
 
         return render_template(
             "add_student.html",
