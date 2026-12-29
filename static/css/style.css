@@ -2370,6 +2370,135 @@ textarea.form-control {
   }
 }
 
+.app-preloader {
+  position: fixed;
+  inset: 0;
+  z-index: 9990;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background:
+    radial-gradient(ellipse 65% 55% at 50% 42%, rgba(146, 87, 255, 0.2), transparent 70%),
+    rgba(9, 7, 17, 0.96);
+  backdrop-filter: blur(18px);
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+              visibility 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+              transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.app-preloader.is-hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: scale(1.025);
+}
+
+.app-preloader-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.preloader-orbit-box {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 18px;
+}
+
+.preloader-ring {
+  position: absolute;
+  border-radius: 999px;
+  border: 2.5px solid transparent;
+  pointer-events: none;
+}
+
+.preloader-ring-outer {
+  inset: 0;
+  border-top-color: var(--accent-glow);
+  border-right-color: rgba(146, 87, 255, 0.45);
+  animation: spinnerRotate 1s cubic-bezier(0.55, 0.2, 0.45, 0.85) infinite;
+}
+
+.preloader-ring-inner {
+  inset: 9px;
+  border-bottom-color: var(--accent-primary);
+  border-left-color: rgba(255, 255, 255, 0.45);
+  animation: spinnerRotateReverse 1.35s linear infinite;
+}
+
+@keyframes spinnerRotateReverse {
+  to { transform: rotate(-360deg); }
+}
+
+.preloader-emblem {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  background: linear-gradient(145deg, #FFFFFF, #EFEAFF);
+  padding: 5px;
+  box-shadow: 0 8px 28px rgba(146, 87, 255, 0.5), inset 0 0 0 1px rgba(255, 255, 255, 0.85);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  animation: emblemFloat 2.4s ease-in-out infinite;
+}
+
+.preloader-emblem img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.preloader-brand {
+  font-family: "Plus Jakarta Sans", "Poppins", sans-serif;
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: #FFFFFF;
+}
+
+.preloader-sub {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--accent-glow);
+  margin-top: 4px;
+  margin-bottom: 18px;
+}
+
+.preloader-bar-track {
+  width: 190px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+  border: 1px solid rgba(177, 138, 255, 0.18);
+}
+
+.preloader-bar-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  transform-origin: left center;
+  background: linear-gradient(90deg, var(--accent-secondary), var(--accent-primary), var(--accent-glow), #FFFFFF);
+  box-shadow: 0 0 14px rgba(177, 138, 255, 0.85);
+  animation: preloaderFill 0.88s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes preloaderFill {
+  0% { transform: scaleX(0.05); }
+  65% { transform: scaleX(0.84); }
+  100% { transform: scaleX(1); }
+}
+
 .route-loader-bar {
   position: fixed;
   top: 0;
@@ -2810,11 +2939,15 @@ textarea.form-control {
   .scroll-progress-bar,
   .showcase-orbit,
   .ripple-wave,
+  .app-preloader,
   .route-loader-bar.is-entering,
   .eventra-loader-pill {
     display: none !important;
   }
 
+  .preloader-ring,
+  .preloader-emblem,
+  .preloader-bar-fill,
   .route-loader-bar::before,
   .route-loader-bar::after,
   .loader-ring,
