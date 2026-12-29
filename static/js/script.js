@@ -8,6 +8,7 @@
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   document.addEventListener("DOMContentLoaded", function () {
+    initPageLoader();
     initSidebarControls();
     initNotificationMenu();
     initAlerts();
@@ -172,6 +173,9 @@
       var formToSubmit = activeForm;
       formToSubmit.dataset.confirmed = "true";
       closeConfirm();
+      if (typeof window.__eventraStartLoader === "function") {
+        window.__eventraStartLoader("Processing...");
+      }
       formToSubmit.submit();
     });
 
@@ -572,6 +576,71 @@
     });
   }
 
+  function initPageLoader() {
+    var bar = document.getElementById("routeLoaderBar");
+    var pill = document.getElementById("eventraLoaderPill");
+    var pillText = document.getElementById("eventraLoaderText");
+    var safetyTimer = null;
+
+    function startLoader(label) {
+      if (pillText && label) {
+        pillText.textContent = label;
+      }
+      if (bar) bar.classList.add("is-loading");
+      if (pill) {
+        pill.classList.add("is-visible");
+        pill.setAttribute("aria-hidden", "false");
+      }
+      if (safetyTimer) window.clearTimeout(safetyTimer);
+      safetyTimer = window.setTimeout(stopLoader, 9000);
+    }
+
+    function stopLoader() {
+      if (safetyTimer) {
+        window.clearTimeout(safetyTimer);
+        safetyTimer = null;
+      }
+      if (bar) bar.classList.remove("is-loading");
+      if (pill) {
+        pill.classList.remove("is-visible");
+        pill.setAttribute("aria-hidden", "true");
+      }
+    }
+
+    window.__eventraStartLoader = startLoader;
+    window.__eventraStopLoader = stopLoader;
+    stopLoader();
+
+    document.addEventListener("click", function (e) {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+        return;
+      }
+      var link = e.target.closest("a[href]");
+      if (!link) return;
+      var href = link.getAttribute("href") || "";
+      if (
+        !href ||
+        href.charAt(0) === "#" ||
+        link.hasAttribute("download") ||
+        link.getAttribute("target") === "_blank" ||
+        href.indexOf("mailto:") === 0 ||
+        href.indexOf("tel:") === 0 ||
+        href.indexOf("javascript:") === 0 ||
+        href.indexOf("/export") !== -1
+      ) {
+        return;
+      }
+      if (link.origin && link.origin !== window.location.origin) {
+        return;
+      }
+      startLoader("Loading page...");
+    });
+
+    window.addEventListener("pageshow", function () {
+      stopLoader();
+    });
+  }
+
   function initPasswordHelpers() {
     var passwordInput = document.getElementById("password");
     var confirmInput = document.getElementById("confirm_password");
@@ -610,19 +679,42 @@
 
     document.addEventListener("submit", function (event) {
       var form = event.target;
-      if (!form || !form.matches || !form.matches("form[data-prevent-double-submit]")) {
+      if (!form || !form.matches || event.defaultPrevented) {
         return;
       }
-      if (form.dataset.submitting === "true") {
+      var action = (form.getAttribute("action") || "").toLowerCase();
+      if (action.indexOf("/export") !== -1) {
+        return;
+      }
+      var isGuarded = form.matches("form[data-prevent-double-submit]");
+      if (isGuarded && form.dataset.submitting === "true") {
         event.preventDefault();
         return;
       }
-      form.dataset.submitting = "true";
-      var submitBtn = form.querySelector('button[type="submit"]');
-      if (submitBtn) {
-        submitBtn.dataset.originalText = submitBtn.textContent;
-        submitBtn.setAttribute("aria-busy", "true");
-        submitBtn.textContent = "Please wait...";
+      var loadingLabel = action.indexOf("login") !== -1
+        ? "Signing in..."
+        : action.indexOf("setup") !== -1
+          ? "Creating account..."
+          : action.indexOf("logout") !== -1
+            ? "Signing out..."
+            : "Processing...";
+
+      if (typeof window.__eventraStartLoader === "function") {
+        window.__eventraStartLoader(loadingLabel);
+      }
+
+      if (isGuarded) {
+        form.dataset.submitting = "true";
+        var submitBtn = form.querySelector('button[type="submit"]');
+        if (submitBtn) {
+          submitBtn.dataset.originalHtml = submitBtn.innerHTML;
+          submitBtn.classList.add("is-loading");
+          submitBtn.setAttribute("aria-busy", "true");
+          submitBtn.innerHTML =
+            '<span class="btn-spinner" aria-hidden="true"></span><span>' +
+            loadingLabel +
+            "</span>";
+        }
       }
     });
 
@@ -632,8 +724,9 @@
         .forEach(function (form) {
           delete form.dataset.submitting;
           var submitBtn = form.querySelector('button[type="submit"]');
-          if (submitBtn && submitBtn.dataset.originalText) {
-            submitBtn.textContent = submitBtn.dataset.originalText;
+          if (submitBtn && submitBtn.dataset.originalHtml) {
+            submitBtn.innerHTML = submitBtn.dataset.originalHtml;
+            submitBtn.classList.remove("is-loading");
             submitBtn.removeAttribute("aria-busy");
           }
         });
