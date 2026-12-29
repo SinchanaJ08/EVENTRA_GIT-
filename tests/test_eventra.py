@@ -685,6 +685,94 @@ class EventraTestCase(unittest.TestCase):
         self.assertEqual(row["username"], "legacy_org")
         self.assertEqual(row["is_active"], 1)
 
+    def test_06_landing_explore_charts_confetti_and_ticket_pass(self) -> None:
+        # Empty landing page renders cinematic showcase with 0 demo data
+        landing = self.client.get("/")
+        self.assertEqual(landing.status_code, 200)
+        self.assertIn(b"Create Moments. Manage Experiences.", landing.data)
+        self.assertIn(b"Explore Events", landing.data)
+        self.assertIn(b"Start Organizing", landing.data)
+        self.assertIn(b"eventra-logo-badge.png", landing.data)
+
+        # Public explore empty state before any organizer events exist
+        explore_empty = self.client.get("/explore")
+        self.assertEqual(explore_empty.status_code, 200)
+        self.assertIn(b"No upcoming events match your criteria", explore_empty.data)
+
+        self._setup_organizer(full_name="Prof. Mira Rao")
+        self._login(self.client, "organizer", "org_admin", "OrganizerPass123")
+        self._add_student(
+            self.client, "Aarav Menon", "CS501", "CSE", "3rd Year", "aarav.m"
+        )
+
+        next_week = (date.today() + timedelta(days=6)).isoformat()
+        self._create_event(
+            self.client,
+            "Neural Summit 2026",
+            "Technical",
+            "Grand Auditorium",
+            next_week,
+            "10:00",
+            next_week,
+            "50",
+        )
+
+        # Organizer dashboard includes Chart.js JSON datasets backed by DB
+        org_dash = self.client.get("/organizer/dashboard")
+        self.assertEqual(org_dash.status_code, 200)
+        self.assertIn(b"orgOccupancyChart", org_dash.data)
+        self.assertIn(b"orgCategoryChart", org_dash.data)
+
+        # Public explore shows real event and supports venue/category/sort filtering
+        explore_full = self.client.get("/explore?category=Technical&venue=Grand+Auditorium&sort=trending")
+        self.assertEqual(explore_full.status_code, 200)
+        self.assertIn(b"Neural Summit 2026", explore_full.data)
+        pub_detail = self.client.get("/explore/1")
+        self.assertEqual(pub_detail.status_code, 200)
+        self.assertIn(b"Grand Auditorium", pub_detail.data)
+        self.assertEqual(self.client.get("/explore/999").status_code, 404)
+
+        # Organizer reports analytics includes performance charts
+        org_reports = self.client.get("/organizer/reports")
+        self.assertEqual(org_reports.status_code, 200)
+        self.assertIn(b"reportsPerfChart", org_reports.data)
+        self.assertIn(b"reportsCatChart", org_reports.data)
+
+        # Student login -> booking emits confetti flag once + digital ticket pass present
+        stu = self.app.test_client()
+        self._login(stu, "student", "aarav.m", "StudentPass123")
+        ev_page = stu.get("/student/events/1")
+        csrf_s = extract_csrf(ev_page.data)
+        booked = stu.post(
+            "/student/events/1/register",
+            data={"csrf_token": csrf_s, "next": "/student/events/1"},
+            follow_redirects=True,
+        )
+        self.assertEqual(booked.status_code, 200)
+        self.assertIn(b'data-celebrate-booking="Neural Summit 2026"', booked.data)
+
+        # Subsequent reload must NOT replay confetti
+        reloaded = stu.get("/student/events/1")
+        self.assertNotIn(b"data-celebrate-booking=", reloaded.data)
+
+        # Duplicate blocked registration must NOT set confetti
+        dup_attempt = stu.post(
+            "/student/events/1/register",
+            data={"csrf_token": extract_csrf(reloaded.data), "next": "/student/events/1"},
+            follow_redirects=True,
+        )
+        self.assertNotIn(b"data-celebrate-booking=", dup_attempt.data)
+
+        # Student dashboard chart and My Registrations Ticket Pass QR data
+        s_dash = stu.get("/student/dashboard")
+        self.assertEqual(s_dash.status_code, 200)
+        self.assertIn(b"studentCategoryChart", s_dash.data)
+
+        my_regs = stu.get("/student/registrations")
+        self.assertEqual(my_regs.status_code, 200)
+        self.assertIn(b"EVENTRA-REG-1-CS501-EV1", my_regs.data)
+        self.assertIn(b"data-open-pass", my_regs.data)
+
 
 if __name__ == "__main__":
     unittest.main()

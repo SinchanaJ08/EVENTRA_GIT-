@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import hmac
 import io
+import json
 import os
 import secrets
 from datetime import date, timedelta
@@ -50,6 +51,117 @@ from validators import (
     validate_student_fields,
     validate_username,
 )
+
+
+COVER_BY_CATEGORY = {
+    "Technical": "images/covers/technical.jpg",
+    "Cultural": "images/covers/cultural.jpg",
+    "Sports": "images/covers/sports.jpg",
+    "Workshop": "images/covers/workshop.jpg",
+    "Other": "images/covers/other.jpg",
+}
+
+
+def cover_for_category(category: str) -> str:
+    """Return relative static image path for an event category cover."""
+    return COVER_BY_CATEGORY.get(category, "images/covers/other.jpg")
+
+
+def gallery_for_event(category: str) -> list[dict[str, str]]:
+    """Return ordered cover + venue gallery slides for an event detail carousel."""
+    primary = cover_for_category(category)
+    slides = [
+        {"src": primary, "label": f"{category} Highlight"},
+        {"src": "images/covers/stage-wide.jpg", "label": "Main Stage & Seating"},
+        {"src": "images/covers/campus-night.jpg", "label": "Campus Venue & Pavilion"},
+    ]
+    return slides
+
+
+def _load_notifications(conn: Any, user: dict[str, Any]) -> list[dict[str, str]]:
+    """Build real, strictly database-backed notifications for the signed-in user."""
+    items: list[dict[str, str]] = []
+    today_str = date.today().isoformat()
+    if user["role"] == "organizer":
+        rows = conn.execute(
+            """
+            SELECT e.id, e.title, e.event_date, e.start_time, e.status,
+                   COUNT(CASE WHEN r.status = 'Registered' AND ea.id IS NULL THEN 1 END) AS pending_att
+            FROM events e
+            LEFT JOIN registrations r ON r.event_id = e.id
+            LEFT JOIN event_attendance ea ON ea.registration_id = r.id
+            WHERE e.status != 'Cancelled'
+            GROUP BY e.id
+            ORDER BY e.event_date ASC, e.start_time ASC
+            LIMIT 12;
+            """
+        ).fetchall()
+        for row in rows:
+            if row["pending_att"] > 0 and has_event_started(row["event_date"], row["start_time"]):
+                items.append(
+                    {
+                        "title": f"Attendance pending: {row['title']}",
+                        "detail": f"{row['pending_att']} registered student(s) awaiting marking",
+                        "url": url_for("organizer_attendance", event_id=row["id"]),
+                    }
+                )
+            elif row["status"] == "Upcoming" and row["event_date"] >= today_str and len(items) < 4:
+                items.append(
+                    {
+                        "title": row["title"],
+                        "detail": f"Scheduled {row['event_date']} at {row['start_time']}",
+                        "url": url_for("organizer_event_registrations", event_id=row["id"]),
+                    }
+                )
+            if len(items) >= 4:
+                break
+    elif user["role"] == "student":
+        student = _get_student_for_user(conn, user["id"])
+        if student is not None:
+            certs = conn.execute(
+                """
+                SELECT r.id AS reg_id, e.title, e.event_date
+                FROM registrations r
+                JOIN events e ON e.id = r.event_id
+                JOIN event_attendance ea ON ea.registration_id = r.id
+                WHERE r.student_id = ? AND r.status = 'Registered'
+                  AND ea.status = 'Present' AND e.status = 'Completed'
+                ORDER BY e.event_date DESC
+                LIMIT 2;
+                """,
+                (student["id"],),
+            ).fetchall()
+            for c in certs:
+                items.append(
+                    {
+                        "title": f"Certificate ready: {c['title']}",
+                        "detail": f"Verified attendance on {c['event_date']}",
+                        "url": url_for("student_certificate_view", reg_id=c["reg_id"]),
+                    }
+                )
+            upcoming = conn.execute(
+                """
+                SELECT e.id, e.title, e.event_date, e.start_time
+                FROM registrations r
+                JOIN events e ON e.id = r.event_id
+                WHERE r.student_id = ? AND r.status = 'Registered'
+                  AND e.status = 'Upcoming' AND e.event_date >= ?
+                ORDER BY e.event_date ASC, e.start_time ASC
+                LIMIT 3;
+                """,
+                (student["id"], today_str),
+            ).fetchall()
+            for u in upcoming:
+                if len(items) >= 4:
+                    break
+                items.append(
+                    {
+                        "title": f"Upcoming: {u['title']}",
+                        "detail": f"{u['event_date']} at {u['start_time']}",
+                        "url": url_for("student_event_detail", event_id=u["id"]),
+                    }
+                )
+    return items
 
 
 def _resolve_secret_key() -> str:
@@ -191,15 +303,23 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
 
     @app.context_processor
     def inject_template_helpers() -> dict[str, Any]:
+        celebrate_booking = session.pop("_celebrate_booking", None)
         return {
             "csrf_token": get_csrf_token,
             "current_user": getattr(g, "current_user", None),
+            "notifications": getattr(g, "notifications", []),
+            "celebrate_booking": celebrate_booking,
+            "cover_for_category": cover_for_category,
+            "gallery_for_event": gallery_for_event,
             "has_endpoint": lambda name: name in app.view_functions,
         }
 
     @app.before_request
     def load_authenticated_user_and_verify_csrf() -> None:
         g.current_user = None
+        g.notifications = []
+        if request.endpoint == "static":
+            return
         user_id = session.get("user_id")
         session_role = session.get("role")
         if user_id and session_role in ALLOWED_ROLES:
@@ -215,6 +335,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 ).fetchone()
                 if user:
                     g.current_user = dict(user)
+                    if request.method == "GET":
+                        g.notifications = _load_notifications(conn, g.current_user)
                 else:
                     session.clear()
             finally:
@@ -318,16 +440,273 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
 
     @app.route("/")
     def index():
-        if not _organizer_exists(app.config["DATABASE"]):
-            return redirect(url_for("setup"))
-        if g.current_user:
-            if g.current_user["role"] == "organizer":
-                return redirect(url_for("organizer_dashboard"))
-            if "student_dashboard" in app.view_functions:
-                return redirect(url_for("student_dashboard"))
-            if "student_browse_events" in app.view_functions:
-                return redirect(url_for("student_browse_events"))
-        return redirect(url_for("login"))
+        setup_required = not _organizer_exists(app.config["DATABASE"])
+        today_str = date.today().isoformat()
+        conn = get_db_connection(app.config["DATABASE"])
+        try:
+            sync_past_events_status(conn)
+            counts = conn.execute(
+                """
+                SELECT
+                    (SELECT COUNT(*) FROM students WHERE is_active = 1) AS total_students,
+                    (SELECT COUNT(*) FROM events) AS total_events,
+                    (SELECT COUNT(*) FROM events WHERE status = 'Upcoming') AS upcoming_events,
+                    (SELECT COUNT(*) FROM events WHERE status = 'Completed') AS completed_events,
+                    (SELECT COUNT(*) FROM registrations WHERE status = 'Registered') AS total_registrations;
+                """
+            ).fetchone()
+
+            cat_rows = conn.execute(
+                """
+                SELECT category,
+                       COUNT(*) AS total_count,
+                       SUM(CASE WHEN status = 'Upcoming' THEN 1 ELSE 0 END) AS upcoming_count
+                FROM events
+                GROUP BY category;
+                """
+            ).fetchall()
+            cat_map = {r["category"]: dict(r) for r in cat_rows}
+            categories_summary = [
+                {
+                    "name": cat,
+                    "total_count": cat_map.get(cat, {}).get("total_count", 0),
+                    "upcoming_count": cat_map.get(cat, {}).get("upcoming_count", 0),
+                    "cover": cover_for_category(cat),
+                }
+                for cat in EVENT_CATEGORIES
+            ]
+
+            upcoming_rows = conn.execute(
+                """
+                SELECT e.id, e.title, e.description, e.category, e.venue,
+                       e.event_date, e.start_time, e.registration_deadline,
+                       e.max_participants, e.status,
+                       COALESCE(NULLIF(u.full_name, ''), u.username) AS organizer_name,
+                       COALESCE(SUM(CASE WHEN r.status = 'Registered' THEN 1 ELSE 0 END), 0) AS registered_count
+                FROM events e
+                JOIN users u ON u.id = e.created_by
+                LEFT JOIN registrations r ON r.event_id = e.id
+                WHERE e.status = 'Upcoming'
+                GROUP BY e.id, u.id
+                ORDER BY e.event_date ASC, e.start_time ASC
+                LIMIT 12;
+                """
+            ).fetchall()
+        finally:
+            conn.close()
+
+        featured_events = []
+        for row in upcoming_rows:
+            item = dict(row)
+            item["status"] = compute_effective_event_status(
+                item["event_date"], item["status"]
+            )
+            item["remaining_seats"] = max(
+                0, item["max_participants"] - item["registered_count"]
+            )
+            item["fill_pct"] = min(
+                100,
+                round((item["registered_count"] * 100) / max(1, item["max_participants"])),
+            )
+            item["deadline_passed"] = today_str > item["registration_deadline"]
+            featured_events.append(item)
+
+        trending_events = sorted(
+            featured_events,
+            key=lambda x: (-x["registered_count"], x["event_date"], x["start_time"]),
+        )[:8]
+
+        return render_template(
+            "landing.html",
+            setup_required=setup_required,
+            stats={
+                "total_students": counts["total_students"] if counts else 0,
+                "total_events": counts["total_events"] if counts else 0,
+                "upcoming_events": counts["upcoming_events"] if counts else 0,
+                "completed_events": counts["completed_events"] if counts else 0,
+                "total_registrations": counts["total_registrations"] if counts else 0,
+            },
+            categories_summary=categories_summary,
+            featured_events=featured_events[:5],
+            trending_events=trending_events,
+        )
+
+    @app.route("/explore")
+    def public_explore():
+        setup_required = not _organizer_exists(app.config["DATABASE"])
+        category_filter = request.args.get("category", "").strip()
+        search_query = request.args.get("q", "").strip()
+        venue_filter = request.args.get("venue", "").strip()
+        date_filter = request.args.get("date", "").strip()
+        if date_filter and parse_iso_date(date_filter) is None:
+            date_filter = ""
+        price_filter = request.args.get("price", "").strip()
+        if price_filter not in ("", "free"):
+            price_filter = ""
+        sort_mode = request.args.get("sort", "featured").strip()
+        if sort_mode not in ("featured", "trending", "popular", "recent"):
+            sort_mode = "featured"
+        today_str = date.today().isoformat()
+
+        conn = get_db_connection(app.config["DATABASE"])
+        try:
+            sync_past_events_status(conn)
+            clauses = ["e.status = 'Upcoming'"]
+            params: list[Any] = []
+            if category_filter in EVENT_CATEGORIES:
+                clauses.append("e.category = ?")
+                params.append(category_filter)
+            if search_query:
+                like_term = f"%{search_query}%"
+                clauses.append(
+                    "(LOWER(e.title) LIKE LOWER(?) OR LOWER(e.venue) LIKE LOWER(?) OR LOWER(e.description) LIKE LOWER(?))"
+                )
+                params.extend([like_term, like_term, like_term])
+            if venue_filter:
+                clauses.append("LOWER(e.venue) = LOWER(?)")
+                params.append(venue_filter)
+            if date_filter:
+                clauses.append("e.event_date = ?")
+                params.append(date_filter)
+
+            order_sql = "e.event_date ASC, e.start_time ASC"
+            if sort_mode in ("trending", "popular"):
+                order_sql = "registered_count DESC, e.event_date ASC, e.start_time ASC"
+            elif sort_mode == "recent":
+                order_sql = "e.id DESC"
+
+            where_sql = " AND ".join(clauses)
+            rows = conn.execute(
+                f"""
+                SELECT e.id, e.title, e.description, e.category, e.venue,
+                       e.event_date, e.start_time, e.registration_deadline,
+                       e.max_participants, e.status,
+                       COALESCE(NULLIF(u.full_name, ''), u.username) AS organizer_name,
+                       COALESCE(SUM(CASE WHEN r.status = 'Registered' THEN 1 ELSE 0 END), 0) AS registered_count
+                FROM events e
+                JOIN users u ON u.id = e.created_by
+                LEFT JOIN registrations r ON r.event_id = e.id
+                WHERE {where_sql}
+                GROUP BY e.id, u.id
+                ORDER BY {order_sql};
+                """,
+                params,
+            ).fetchall()
+
+            venues_rows = conn.execute(
+                "SELECT DISTINCT venue FROM events WHERE status = 'Upcoming' ORDER BY venue ASC;"
+            ).fetchall()
+            title_rows = conn.execute(
+                "SELECT title FROM events WHERE status = 'Upcoming' ORDER BY event_date ASC LIMIT 12;"
+            ).fetchall()
+        finally:
+            conn.close()
+
+        events_list = []
+        for row in rows:
+            item = dict(row)
+            item["status"] = compute_effective_event_status(
+                item["event_date"], item["status"]
+            )
+            item["remaining_seats"] = max(
+                0, item["max_participants"] - item["registered_count"]
+            )
+            item["fill_pct"] = min(
+                100,
+                round((item["registered_count"] * 100) / max(1, item["max_participants"])),
+            )
+            item["deadline_passed"] = today_str > item["registration_deadline"]
+            events_list.append(item)
+
+        trending_rows = sorted(
+            events_list,
+            key=lambda x: (-x["registered_count"], x["event_date"]),
+        )[:6]
+
+        return render_template(
+            "explore.html",
+            setup_required=setup_required,
+            events=events_list,
+            trending_events=trending_rows,
+            categories=EVENT_CATEGORIES,
+            venues=[r["venue"] for r in venues_rows],
+            suggestions=[r["title"] for r in title_rows],
+            filters={
+                "category": category_filter,
+                "q": search_query,
+                "venue": venue_filter,
+                "date": date_filter,
+                "price": price_filter,
+                "sort": sort_mode,
+            },
+        )
+
+    @app.route("/explore/<int:event_id>")
+    def public_event_detail(event_id: int):
+        if g.current_user and g.current_user["role"] == "student":
+            return redirect(url_for("student_event_detail", event_id=event_id))
+
+        setup_required = not _organizer_exists(app.config["DATABASE"])
+        today_str = date.today().isoformat()
+        conn = get_db_connection(app.config["DATABASE"])
+        try:
+            sync_past_events_status(conn)
+            row = conn.execute(
+                """
+                SELECT e.*, COALESCE(NULLIF(u.full_name, ''), u.username) AS organizer_name,
+                       COALESCE(SUM(CASE WHEN r.status = 'Registered' THEN 1 ELSE 0 END), 0) AS registered_count
+                FROM events e
+                JOIN users u ON u.id = e.created_by
+                LEFT JOIN registrations r ON r.event_id = e.id
+                WHERE e.id = ?
+                GROUP BY e.id, u.id;
+                """,
+                (event_id,),
+            ).fetchone()
+            if row is None:
+                abort(404)
+            related_rows = conn.execute(
+                """
+                SELECT e.id, e.title, e.category, e.venue, e.event_date, e.start_time,
+                       e.max_participants, e.status,
+                       COALESCE(SUM(CASE WHEN r.status = 'Registered' THEN 1 ELSE 0 END), 0) AS registered_count
+                FROM events e
+                LEFT JOIN registrations r ON r.event_id = e.id
+                WHERE e.status = 'Upcoming' AND e.id != ?
+                GROUP BY e.id
+                ORDER BY CASE WHEN e.category = ? THEN 0 ELSE 1 END, e.event_date ASC
+                LIMIT 6;
+                """,
+                (event_id, row["category"]),
+            ).fetchall()
+        finally:
+            conn.close()
+
+        event_item = dict(row)
+        event_item["status"] = compute_effective_event_status(
+            event_item["event_date"], event_item["status"]
+        )
+        event_item["remaining_seats"] = max(
+            0, event_item["max_participants"] - event_item["registered_count"]
+        )
+        event_item["fill_pct"] = min(
+            100,
+            round((event_item["registered_count"] * 100) / max(1, event_item["max_participants"])),
+        )
+        event_item["deadline_passed"] = today_str > event_item["registration_deadline"]
+
+        related_events = []
+        for r in related_rows:
+            rel = dict(r)
+            rel["remaining_seats"] = max(0, rel["max_participants"] - rel["registered_count"])
+            related_events.append(rel)
+
+        return render_template(
+            "public_event_detail.html",
+            setup_required=setup_required,
+            event=event_item,
+            related_events=related_events,
+        )
 
     @app.route("/setup", methods=["GET", "POST"])
     def setup():
@@ -396,7 +775,10 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             if "student_dashboard" in app.view_functions:
                 return redirect(url_for("student_dashboard"))
 
-        form_data = {"username": "", "role": "organizer"}
+        default_role = request.args.get("role", "organizer").strip()
+        if default_role not in ALLOWED_ROLES:
+            default_role = "organizer"
+        form_data = {"username": "", "role": default_role}
         errors: list[str] = []
 
         if request.method == "POST":
@@ -469,12 +851,14 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     (SELECT COUNT(*) FROM students WHERE is_active = 1) AS total_students,
                     (SELECT COUNT(*) FROM events) AS total_events,
                     (SELECT COUNT(*) FROM events WHERE status = 'Upcoming') AS upcoming_events_count,
+                    (SELECT COUNT(*) FROM events WHERE status = 'Completed') AS completed_events_count,
                     (SELECT COUNT(*) FROM registrations WHERE status = 'Registered') AS total_registrations;
                 """
             ).fetchone()
             total_students = counts["total_students"]
             total_events = counts["total_events"]
             upcoming_events_count = counts["upcoming_events_count"]
+            completed_events_count = counts["completed_events_count"]
             total_registrations = counts["total_registrations"]
 
             recent_events = conn.execute(
@@ -489,6 +873,18 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 LIMIT 6;
                 """
             ).fetchall()
+
+            cat_chart_rows = conn.execute(
+                """
+                SELECT e.category,
+                       COUNT(DISTINCT e.id) AS event_count,
+                       COALESCE(SUM(CASE WHEN r.status = 'Registered' THEN 1 ELSE 0 END), 0) AS reg_count
+                FROM events e
+                LEFT JOIN registrations r ON r.event_id = e.id
+                GROUP BY e.category
+                ORDER BY event_count DESC;
+                """
+            ).fetchall()
         finally:
             conn.close()
 
@@ -498,7 +894,59 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             item["status"] = compute_effective_event_status(
                 item["event_date"], item["status"]
             )
+            item["fill_pct"] = min(
+                100,
+                round((item["registered_count"] * 100) / max(1, item["max_participants"])),
+            )
             formatted_events.append(item)
+
+        cat_chart_data = {
+            "type": "doughnut",
+            "data": {
+                "labels": [r["category"] for r in cat_chart_rows],
+                "datasets": [
+                    {
+                        "label": "Registrations",
+                        "data": [r["reg_count"] for r in cat_chart_rows],
+                        "backgroundColor": [
+                            "#9257FF",
+                            "#6935D5",
+                            "#B18AFF",
+                            "#38BDF8",
+                            "#22C55E",
+                        ],
+                        "borderColor": "#19132A",
+                        "borderWidth": 2,
+                    }
+                ],
+            },
+            "options": {"cutout": "66%"},
+        }
+        occ_chart_data = {
+            "type": "bar",
+            "data": {
+                "labels": [ev["title"][:28] for ev in formatted_events],
+                "datasets": [
+                    {
+                        "label": "Registered",
+                        "data": [ev["registered_count"] for ev in formatted_events],
+                        "backgroundColor": "#9257FF",
+                        "borderRadius": 6,
+                    },
+                    {
+                        "label": "Capacity",
+                        "data": [ev["max_participants"] for ev in formatted_events],
+                        "backgroundColor": "rgba(177, 138, 255, 0.2)",
+                        "borderRadius": 6,
+                    },
+                ],
+            },
+            "options": {
+                "scales": {
+                    "y": {"beginAtZero": True, "ticks": {"precision": 0}}
+                }
+            },
+        }
 
         return render_template(
             "organizer_dashboard.html",
@@ -507,9 +955,12 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 "total_students": total_students,
                 "total_events": total_events,
                 "upcoming_events": upcoming_events_count,
+                "completed_events": completed_events_count,
                 "total_registrations": total_registrations,
             },
             events=formatted_events,
+            cat_chart_json=json.dumps(cat_chart_data),
+            occ_chart_json=json.dumps(occ_chart_data),
         )
 
     @app.route("/organizer/students")
@@ -1211,6 +1662,13 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     def student_browse_events():
         category_filter = request.args.get("category", "").strip()
         search_query = request.args.get("q", "").strip()
+        venue_filter = request.args.get("venue", "").strip()
+        date_filter = request.args.get("date", "").strip()
+        if date_filter and parse_iso_date(date_filter) is None:
+            date_filter = ""
+        sort_mode = request.args.get("sort", "upcoming").strip()
+        if sort_mode not in ("upcoming", "trending", "popular", "recent"):
+            sort_mode = "upcoming"
         today_str = date.today().isoformat()
 
         with transaction(app.config["DATABASE"]) as conn:
@@ -1230,6 +1688,18 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     "(LOWER(e.title) LIKE LOWER(?) OR LOWER(e.venue) LIKE LOWER(?) OR LOWER(e.description) LIKE LOWER(?))"
                 )
                 params.extend([like_term, like_term, like_term])
+            if venue_filter:
+                clauses.append("LOWER(e.venue) = LOWER(?)")
+                params.append(venue_filter)
+            if date_filter:
+                clauses.append("e.event_date = ?")
+                params.append(date_filter)
+
+            order_sql = "e.event_date ASC, e.start_time ASC"
+            if sort_mode in ("trending", "popular"):
+                order_sql = "registered_count DESC, e.event_date ASC, e.start_time ASC"
+            elif sort_mode == "recent":
+                order_sql = "e.id DESC"
 
             where_sql = " AND ".join(clauses)
             rows = conn.execute(
@@ -1244,9 +1714,16 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 LEFT JOIN registrations r_me ON r_me.event_id = e.id AND r_me.student_id = ?
                 WHERE {where_sql}
                 GROUP BY e.id
-                ORDER BY e.event_date ASC, e.start_time ASC;
+                ORDER BY {order_sql};
                 """,
                 params,
+            ).fetchall()
+
+            venues_rows = conn.execute(
+                "SELECT DISTINCT venue FROM events WHERE status = 'Upcoming' ORDER BY venue ASC;"
+            ).fetchall()
+            title_rows = conn.execute(
+                "SELECT title FROM events WHERE status = 'Upcoming' ORDER BY event_date ASC LIMIT 12;"
             ).fetchall()
 
         events_list = []
@@ -1258,15 +1735,33 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             item["remaining_seats"] = max(
                 0, item["max_participants"] - item["registered_count"]
             )
+            item["fill_pct"] = min(
+                100,
+                round((item["registered_count"] * 100) / max(1, item["max_participants"])),
+            )
             item["deadline_passed"] = today_str > item["registration_deadline"]
             events_list.append(item)
+
+        trending_events = sorted(
+            events_list,
+            key=lambda x: (-x["registered_count"], x["event_date"]),
+        )[:6]
 
         return render_template(
             "browse_events.html",
             active_nav="browse_events",
             events=events_list,
+            trending_events=trending_events,
             categories=EVENT_CATEGORIES,
-            filters={"category": category_filter, "q": search_query},
+            venues=[r["venue"] for r in venues_rows],
+            suggestions=[r["title"] for r in title_rows],
+            filters={
+                "category": category_filter,
+                "q": search_query,
+                "venue": venue_filter,
+                "date": date_filter,
+                "sort": sort_mode,
+            },
         )
 
     @app.route("/student/events/<int:event_id>")
@@ -1294,9 +1789,23 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 """,
                 (student["id"], student["id"], event_id),
             ).fetchone()
+            if row is None:
+                abort(404)
 
-        if row is None:
-            abort(404)
+            related_rows = conn.execute(
+                """
+                SELECT e.id, e.title, e.category, e.venue, e.event_date, e.start_time,
+                       e.max_participants, e.status,
+                       COALESCE(SUM(CASE WHEN r.status = 'Registered' THEN 1 ELSE 0 END), 0) AS registered_count
+                FROM events e
+                LEFT JOIN registrations r ON r.event_id = e.id
+                WHERE e.status = 'Upcoming' AND e.id != ?
+                GROUP BY e.id
+                ORDER BY CASE WHEN e.category = ? THEN 0 ELSE 1 END, e.event_date ASC
+                LIMIT 6;
+                """,
+                (event_id, row["category"]),
+            ).fetchall()
 
         event_item = dict(row)
         event_item["status"] = compute_effective_event_status(
@@ -1305,14 +1814,25 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         event_item["remaining_seats"] = max(
             0, event_item["max_participants"] - event_item["registered_count"]
         )
+        event_item["fill_pct"] = min(
+            100,
+            round((event_item["registered_count"] * 100) / max(1, event_item["max_participants"])),
+        )
         event_item["deadline_passed"] = (
             today_str > event_item["registration_deadline"]
         )
+
+        related_events = []
+        for r in related_rows:
+            rel = dict(r)
+            rel["remaining_seats"] = max(0, rel["max_participants"] - rel["registered_count"])
+            related_events.append(rel)
 
         return render_template(
             "event_detail.html",
             active_nav="browse_events",
             event=event_item,
+            related_events=related_events,
         )
 
     @app.route("/student/events/<int:event_id>/register", methods=["POST"])
@@ -1397,6 +1917,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     (student["id"], event_id, now_ts),
                 )
 
+            session["_celebrate_booking"] = event_row["title"]
             flash(
                 f"Successfully registered for '{event_row['title']}'.",
                 "success",
@@ -1447,6 +1968,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         return render_template(
             "my_registrations.html",
             active_nav="my_registrations",
+            student=dict(student),
             registrations=registrations_list,
         )
 
@@ -1894,6 +2416,30 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 (student["id"],),
             ).fetchone()["total"]
 
+            certificates_count = conn.execute(
+                """
+                SELECT COUNT(*) AS total
+                FROM registrations r
+                JOIN events e ON e.id = r.event_id
+                JOIN event_attendance ea ON ea.registration_id = r.id
+                WHERE r.student_id = ? AND r.status = 'Registered'
+                  AND ea.status = 'Present' AND e.status = 'Completed';
+                """,
+                (student["id"],),
+            ).fetchone()["total"]
+
+            cat_rows = conn.execute(
+                """
+                SELECT e.category, COUNT(*) AS cnt
+                FROM registrations r
+                JOIN events e ON e.id = r.event_id
+                WHERE r.student_id = ? AND r.status = 'Registered'
+                GROUP BY e.category
+                ORDER BY cnt DESC;
+                """,
+                (student["id"],),
+            ).fetchall()
+
             upcoming_rows = conn.execute(
                 """
                 SELECT r.id AS registration_id, e.id AS event_id, e.title,
@@ -1915,6 +2461,26 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             if item["status"] == "Upcoming":
                 upcoming_events.append(item)
 
+        student_chart_data = {
+            "type": "bar",
+            "data": {
+                "labels": [r["category"] for r in cat_rows],
+                "datasets": [
+                    {
+                        "label": "Registered Events",
+                        "data": [r["cnt"] for r in cat_rows],
+                        "backgroundColor": "#9257FF",
+                        "borderRadius": 8,
+                    }
+                ],
+            },
+            "options": {
+                "scales": {
+                    "y": {"beginAtZero": True, "ticks": {"precision": 0}}
+                }
+            },
+        }
+
         return render_template(
             "student_dashboard.html",
             active_nav="dashboard",
@@ -1923,8 +2489,10 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 "total_registered": total_registered,
                 "events_attended": events_attended,
                 "upcoming_registered": len(upcoming_events),
+                "certificates_count": certificates_count,
             },
             upcoming_events=upcoming_events,
+            student_chart_json=json.dumps(student_chart_data),
         )
 
     @app.route("/student/certificates")
@@ -2126,6 +2694,9 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             ).fetchall()
 
         event_summaries = []
+        total_reg_sum = 0
+        total_present_sum = 0
+        cat_reg_totals: dict[str, int] = {}
         for row in event_summary_rows:
             item = dict(row)
             item["status"] = compute_effective_event_status(
@@ -2134,7 +2705,68 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             item["unmarked_count"] = max(
                 0, item["registered_count"] - item["present_count"] - item["absent_count"]
             )
+            total_reg_sum += item["registered_count"]
+            total_present_sum += item["present_count"]
+            cat_reg_totals[item["category"]] = (
+                cat_reg_totals.get(item["category"], 0) + item["registered_count"]
+            )
             event_summaries.append(item)
+
+        attendance_rate_pct = (
+            round((total_present_sum * 100) / total_reg_sum) if total_reg_sum > 0 else 0
+        )
+        reports_perf_chart = {
+            "type": "bar",
+            "data": {
+                "labels": [r["title"][:28] for r in event_summaries[:10]],
+                "datasets": [
+                    {
+                        "label": "Registered",
+                        "data": [r["registered_count"] for r in event_summaries[:10]],
+                        "backgroundColor": "#9257FF",
+                        "borderRadius": 6,
+                    },
+                    {
+                        "label": "Present",
+                        "data": [r["present_count"] for r in event_summaries[:10]],
+                        "backgroundColor": "#22C55E",
+                        "borderRadius": 6,
+                    },
+                    {
+                        "label": "Absent",
+                        "data": [r["absent_count"] for r in event_summaries[:10]],
+                        "backgroundColor": "#EF4444",
+                        "borderRadius": 6,
+                    },
+                ],
+            },
+            "options": {
+                "scales": {
+                    "y": {"beginAtZero": True, "ticks": {"precision": 0}}
+                }
+            },
+        }
+        reports_cat_chart = {
+            "type": "doughnut",
+            "data": {
+                "labels": list(cat_reg_totals.keys()),
+                "datasets": [
+                    {
+                        "data": list(cat_reg_totals.values()),
+                        "backgroundColor": [
+                            "#9257FF",
+                            "#6935D5",
+                            "#B18AFF",
+                            "#38BDF8",
+                            "#22C55E",
+                        ],
+                        "borderColor": "#19132A",
+                        "borderWidth": 2,
+                    }
+                ],
+            },
+            "options": {"cutout": "64%"},
+        }
 
         return render_template(
             "reports.html",
@@ -2146,6 +2778,15 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             records=[dict(r) for r in detail_rows],
             event_summaries=event_summaries,
             student_summaries=[dict(r) for r in student_summary_rows],
+            analytics={
+                "events_count": len(event_summaries),
+                "total_registered": total_reg_sum,
+                "total_present": total_present_sum,
+                "attendance_rate_pct": attendance_rate_pct,
+                "participants_count": len(student_summary_rows),
+            },
+            reports_perf_chart_json=json.dumps(reports_perf_chart),
+            reports_cat_chart_json=json.dumps(reports_cat_chart),
         )
 
     @app.route("/organizer/reports/export")
