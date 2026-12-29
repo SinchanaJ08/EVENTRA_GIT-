@@ -133,7 +133,6 @@ def _migration_001_initial_schema(conn: sqlite3.Connection) -> None:
 
     conn.execute("CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_students_department ON students(department);")
-    conn.execute("CREATE INDEX IF NOT EXISTS idx_students_active ON students(is_active);")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_events_date_status ON events(event_date, status);")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_events_category ON events(category);")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_events_created_by ON events(created_by);")
@@ -176,6 +175,7 @@ def _migration_002_preserve_compatibility(conn: sqlite3.Connection) -> None:
         conn.execute(
             "ALTER TABLE students ADD COLUMN created_at TEXT NOT NULL DEFAULT '';"
         )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_students_active ON students(is_active);")
 
 
 MIGRATIONS = [

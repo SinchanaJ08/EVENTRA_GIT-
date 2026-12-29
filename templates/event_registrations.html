@@ -17,8 +17,8 @@
     {% if not event %}
       <div class="filter-item">
         <label class="form-label" for="eventSelect">Select Event</label>
-        <select id="eventSelect" name="event_id" class="form-control" required>
-          <option value="">Choose an event...</option>
+        <select id="eventSelect" name="event_id" class="form-control">
+          <option value="">All Events (or pick an event)...</option>
           {% for ev in events %}
             <option value="{{ ev.id }}">{{ ev.title }} ({{ ev.event_date }}) – {{ ev.registered_count }}/{{ ev.max_participants }}</option>
           {% endfor %}
@@ -42,6 +42,8 @@
       <button type="submit" class="btn btn-primary">{% if event %}Search{% else %}View Registrations{% endif %}</button>
       {% if event and search_query %}
         <a href="{{ url_for('organizer_event_registrations', event_id=event.id) }}" class="btn btn-secondary">Clear</a>
+      {% elif not event and search_query %}
+        <a href="{{ url_for('organizer_registrations') }}" class="btn btn-secondary">Clear</a>
       {% endif %}
     </div>
   </form>
@@ -122,7 +124,67 @@
       </div>
     {% endif %}
   {% else %}
-    {% if events %}
+    {% if search_query %}
+      {% if registrations %}
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Event</th>
+                <th>Student Name</th>
+                <th>Roll Number</th>
+                <th>Department &amp; Year</th>
+                <th>Status</th>
+                <th>Registered At</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for reg in registrations %}
+              <tr>
+                <td>
+                  <a href="{{ url_for('organizer_event_registrations', event_id=reg.event_id) }}"><strong>{{ reg.event_title }}</strong></a><br>
+                  <span class="form-help">{{ reg.event_date }}</span>
+                </td>
+                <td>
+                  <strong>{{ reg.full_name }}</strong>
+                  {% if reg.student_active == 0 %}
+                    <span class="badge badge-neutral">Archived</span>
+                  {% endif %}
+                </td>
+                <td><span class="code-pill">{{ reg.roll_number }}</span></td>
+                <td>{{ reg.department }} · {{ reg.year }}</td>
+                <td>
+                  {% if reg.registration_status == 'Registered' %}
+                    <span class="badge badge-success">Registered</span>
+                  {% else %}
+                    <span class="badge badge-neutral">Cancelled</span>
+                  {% endif %}
+                </td>
+                <td>{{ reg.registered_at }}</td>
+                <td>
+                  {% if reg.attendance_status %}
+                    <span class="badge badge-purple">Attendance: {{ reg.attendance_status }}</span>
+                  {% else %}
+                    <form method="POST" action="{{ url_for('organizer_remove_registration', reg_id=reg.registration_id) }}" class="inline-form" data-confirm="Remove registration for {{ reg.full_name }} ({{ reg.roll_number }})?">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                      <button type="submit" class="btn btn-sm btn-danger-outline">Remove</button>
+                    </form>
+                  {% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <div class="empty-state">
+          <div class="empty-state-title">No registrations match "{{ search_query }}".</div>
+          <p class="empty-state-text">Try searching by another student name or roll number.</p>
+          <a href="{{ url_for('organizer_registrations') }}" class="btn btn-secondary">Show All Events</a>
+        </div>
+      {% endif %}
+    {% elif events %}
       <div class="table-responsive">
         <table class="data-table">
           <thead>
