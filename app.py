@@ -55,7 +55,8 @@ def _resolve_secret_key() -> str:
     if env_key:
         return env_key
 
-    secret_file = os.path.join(BASE_DIR, ".secret_key")
+    secret_dir = "/tmp" if os.environ.get("VERCEL") else BASE_DIR
+    secret_file = os.path.join(secret_dir, ".secret_key")
     if os.path.exists(secret_file):
         with open(secret_file, "r", encoding="utf-8") as handle:
             existing = handle.read().strip()
@@ -174,7 +175,9 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         ),
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
-        SESSION_COOKIE_SECURE=os.environ.get("FLASK_ENV") == "production",
+        SESSION_COOKIE_SECURE=bool(
+            os.environ.get("FLASK_ENV") == "production" or os.environ.get("VERCEL")
+        ),
         PERMANENT_SESSION_LIFETIME=timedelta(hours=2),
     )
 

@@ -14,7 +14,14 @@ DEFAULT_DB_PATH = os.path.join(BASE_DIR, "eventra.db")
 
 def get_db_path(db_path: str | None = None) -> str:
     """Resolve the active SQLite database file path."""
-    return db_path or os.environ.get("EVENTRA_DB_PATH") or DEFAULT_DB_PATH
+    if db_path:
+        return db_path
+    env_path = os.environ.get("EVENTRA_DB_PATH")
+    if env_path:
+        return env_path
+    if os.environ.get("VERCEL"):
+        return "/tmp/eventra.db"
+    return DEFAULT_DB_PATH
 
 
 def get_db_connection(db_path: str | None = None) -> sqlite3.Connection:
