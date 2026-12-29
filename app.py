@@ -6,7 +6,7 @@ import hmac
 import os
 import secrets
 import sqlite3
-from datetime import timedelta
+from datetime import date, timedelta
 from functools import wraps
 from typing import Any, Callable
 
@@ -28,6 +28,7 @@ from database import (
     compute_effective_event_status,
     get_db_connection,
     get_db_path,
+    has_event_started,
     init_db,
     sync_past_events_status,
     transaction,
@@ -35,6 +36,8 @@ from database import (
 from validators import (
     ALLOWED_ROLES,
     ALLOWED_YEARS,
+    EVENT_CATEGORIES,
+    validate_event_fields,
     validate_password,
     validate_student_fields,
     validate_username,
@@ -720,6 +723,390 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 )
 
         return redirect(url_for("organizer_students"))
+
+    @app.route("/organizer/events")
+    @role_required("organizer")
+    def organizer_events():
+        filter_category = request.args.get("category", "").strip()
+        filter_status = request.args.get("status", "").strip()
+        filter_date = request.args.get("date", "").strip()
+
+        with transaction(app.config["DATABASE"]) as conn:
+            sync_past_events_status(conn)
+
+            clauses: list[str] = []
+            params: list[Any] = []
+            if filter_category in EVENT_CATEGORIES:
+                clauses.append("e.category = ?")
+                params.append(filter_category)
+            if filter_status in ("Upcoming", "Completed", "Cancelled"):
+                clauses.append("e.status = ?")
+                params.append(filter_status)
+            if filter_date:
+                clauses.append("e.event_date = ?")
+                params.append(filter_date)
+
+            where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+            rows = conn.execute(
+                f"""
+                SELECT e.id, e.title, e.description, e.category, e.venue,
+                       e.event_date, e.start_time, e.registration_deadline,
+                       e.max_participants, e.status, e.created_by,
+                       COALESCE(SUM(CASE WHEN r.status = 'Registered' THEN 1 ELSE 0 END), 0) AS registered_count,
+                       COUNT(r.id) AS total_reg_records
+                FROM events e
+                LEFT JOIN registrations r ON r.event_id = e.id
+                {where_sql}
+                GROUP BY e.id
+                ORDER BY e.event_date ASC, e.start_time ASC;
+                """,
+                params,
+            ).fetchall()
+
+        events_list = []
+        for row in rows:
+            item = dict(row)
+            item["status"] = compute_effective_event_status(
+                item["event_date"], item["status"]
+            )
+            item["has_started"] = has_event_started(
+                item["event_date"], item["start_time"]
+            )
+            events_list.append(item)
+
+        return render_template(
+            "events.html",
+            active_nav="events",
+            events=events_list,
+            categories=EVENT_CATEGORIES,
+            filters={
+                "category": filter_category,
+                "status": filter_status,
+                "date": filter_date,
+            },
+        )
+
+    @app.route("/organizer/events/create", methods=["GET", "POST"])
+    @role_required("organizer")
+    def organizer_create_event():
+        today_str = date.today().isoformat()
+        form_data = {
+            "title": "",
+            "description": "",
+            "category": EVENT_CATEGORIES[0],
+            "venue": "",
+            "event_date": today_str,
+            "start_time": "10:00",
+            "registration_deadline": today_str,
+            "max_participants": "50",
+        }
+        errors: list[str] = []
+
+        if request.method == "POST":
+            title = request.form.get("title", "").strip()
+            description = request.form.get("description", "").strip()
+            category = request.form.get("category", "").strip()
+            venue = request.form.get("venue", "").strip()
+            event_date_str = request.form.get("event_date", "").strip()
+            start_time_str = request.form.get("start_time", "").strip()
+            deadline_str = request.form.get("registration_deadline", "").strip()
+            max_participants_raw = request.form.get("max_participants", "").strip()
+
+            form_data = {
+                "title": title,
+                "description": description,
+                "category": category,
+                "venue": venue,
+                "event_date": event_date_str,
+                "start_time": start_time_str,
+                "registration_deadline": deadline_str,
+                "max_participants": max_participants_raw,
+            }
+
+            field_errors, seat_limit = validate_event_fields(
+                title=title,
+                description=description,
+                category=category,
+                venue=venue,
+                event_date_str=event_date_str,
+                start_time_str=start_time_str,
+                deadline_str=deadline_str,
+                max_participants_raw=max_participants_raw,
+                is_create=True,
+            )
+            errors.extend(field_errors)
+
+            if not errors and seat_limit is not None:
+                try:
+                    with transaction(app.config["DATABASE"]) as conn:
+                        dup = conn.execute(
+                            """
+                            SELECT id FROM events
+                            WHERE LOWER(title) = LOWER(?)
+                              AND event_date = ?
+                              AND LOWER(venue) = LOWER(?);
+                            """,
+                            (title, event_date_str, venue),
+                        ).fetchone()
+                        if dup:
+                            errors.append(
+                                "An event with the same title, date, and venue already exists."
+                            )
+                        else:
+                            conn.execute(
+                                """
+                                INSERT INTO events (
+                                    title, description, category, venue,
+                                    event_date, start_time, registration_deadline,
+                                    max_participants, status, created_by
+                                )
+                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Upcoming', ?);
+                                """,
+                                (
+                                    title,
+                                    description,
+                                    category,
+                                    venue,
+                                    event_date_str,
+                                    start_time_str,
+                                    deadline_str,
+                                    seat_limit,
+                                    g.current_user["id"],
+                                ),
+                            )
+                except sqlite3.IntegrityError:
+                    errors.append(
+                        "An event with the same title, date, and venue already exists."
+                    )
+
+                if not errors:
+                    flash(f"Event '{title}' created successfully.", "success")
+                    return redirect(url_for("organizer_events"))
+
+        return render_template(
+            "event_form.html",
+            active_nav="events",
+            mode="create",
+            errors=errors,
+            form_data=form_data,
+            categories=EVENT_CATEGORIES,
+        )
+
+    @app.route("/organizer/events/<int:event_id>/edit", methods=["GET", "POST"])
+    @role_required("organizer")
+    def organizer_edit_event(event_id: int):
+        with transaction(app.config["DATABASE"]) as conn:
+            sync_past_events_status(conn)
+            event_row = conn.execute(
+                "SELECT * FROM events WHERE id = ?;", (event_id,)
+            ).fetchone()
+            if event_row is None:
+                abort(404)
+            active_reg_count = conn.execute(
+                """
+                SELECT COUNT(*) AS total
+                FROM registrations
+                WHERE event_id = ? AND status = 'Registered';
+                """,
+                (event_id,),
+            ).fetchone()["total"]
+
+        event_dict = dict(event_row)
+        event_dict["status"] = compute_effective_event_status(
+            event_dict["event_date"], event_dict["status"]
+        )
+        form_data = dict(event_dict)
+        form_data["max_participants"] = str(event_dict["max_participants"])
+        errors: list[str] = []
+
+        if request.method == "POST":
+            title = request.form.get("title", "").strip()
+            description = request.form.get("description", "").strip()
+            category = request.form.get("category", "").strip()
+            venue = request.form.get("venue", "").strip()
+            event_date_str = request.form.get("event_date", "").strip()
+            start_time_str = request.form.get("start_time", "").strip()
+            deadline_str = request.form.get("registration_deadline", "").strip()
+            max_participants_raw = request.form.get("max_participants", "").strip()
+
+            form_data = {
+                "id": event_id,
+                "title": title,
+                "description": description,
+                "category": category,
+                "venue": venue,
+                "event_date": event_date_str,
+                "start_time": start_time_str,
+                "registration_deadline": deadline_str,
+                "max_participants": max_participants_raw,
+                "status": event_dict["status"],
+            }
+
+            field_errors, seat_limit = validate_event_fields(
+                title=title,
+                description=description,
+                category=category,
+                venue=venue,
+                event_date_str=event_date_str,
+                start_time_str=start_time_str,
+                deadline_str=deadline_str,
+                max_participants_raw=max_participants_raw,
+                is_create=False,
+                original_event_date=event_dict["event_date"],
+                min_seats_allowed=max(1, active_reg_count),
+            )
+            errors.extend(field_errors)
+
+            if not errors and seat_limit is not None:
+                new_status = compute_effective_event_status(
+                    event_date_str, event_dict["status"]
+                )
+                try:
+                    with transaction(app.config["DATABASE"]) as conn:
+                        dup = conn.execute(
+                            """
+                            SELECT id FROM events
+                            WHERE LOWER(title) = LOWER(?)
+                              AND event_date = ?
+                              AND LOWER(venue) = LOWER(?)
+                              AND id != ?;
+                            """,
+                            (title, event_date_str, venue, event_id),
+                        ).fetchone()
+                        if dup:
+                            errors.append(
+                                "Another event with the same title, date, and venue already exists."
+                            )
+                        else:
+                            conn.execute(
+                                """
+                                UPDATE events
+                                SET title = ?, description = ?, category = ?, venue = ?,
+                                    event_date = ?, start_time = ?, registration_deadline = ?,
+                                    max_participants = ?, status = ?
+                                WHERE id = ?;
+                                """,
+                                (
+                                    title,
+                                    description,
+                                    category,
+                                    venue,
+                                    event_date_str,
+                                    start_time_str,
+                                    deadline_str,
+                                    seat_limit,
+                                    new_status,
+                                    event_id,
+                                ),
+                            )
+                except sqlite3.IntegrityError:
+                    errors.append(
+                        "Another event with the same title, date, and venue already exists."
+                    )
+
+                if not errors:
+                    flash(f"Event '{title}' updated successfully.", "success")
+                    return redirect(url_for("organizer_events"))
+
+        return render_template(
+            "event_form.html",
+            active_nav="events",
+            mode="edit",
+            errors=errors,
+            form_data=form_data,
+            categories=EVENT_CATEGORIES,
+        )
+
+    @app.route("/organizer/events/<int:event_id>/cancel", methods=["POST"])
+    @role_required("organizer")
+    def organizer_cancel_event(event_id: int):
+        with transaction(app.config["DATABASE"]) as conn:
+            sync_past_events_status(conn)
+            event_row = conn.execute(
+                "SELECT id, title, event_date, status FROM events WHERE id = ?;",
+                (event_id,),
+            ).fetchone()
+            if event_row is None:
+                abort(404)
+            effective_status = compute_effective_event_status(
+                event_row["event_date"], event_row["status"]
+            )
+            if effective_status == "Cancelled":
+                flash("This event is already cancelled.", "info")
+            elif effective_status == "Completed":
+                flash("Completed events cannot be cancelled.", "warning")
+            else:
+                conn.execute(
+                    "UPDATE events SET status = 'Cancelled' WHERE id = ?;",
+                    (event_id,),
+                )
+                flash(f"Event '{event_row['title']}' has been cancelled.", "warning")
+
+        return redirect(url_for("organizer_events"))
+
+    @app.route("/organizer/events/<int:event_id>/complete", methods=["POST"])
+    @role_required("organizer")
+    def organizer_complete_event(event_id: int):
+        with transaction(app.config["DATABASE"]) as conn:
+            sync_past_events_status(conn)
+            event_row = conn.execute(
+                "SELECT id, title, event_date, start_time, status FROM events WHERE id = ?;",
+                (event_id,),
+            ).fetchone()
+            if event_row is None:
+                abort(404)
+            effective_status = compute_effective_event_status(
+                event_row["event_date"], event_row["status"]
+            )
+            if effective_status == "Cancelled":
+                flash("Cancelled events cannot be marked completed.", "warning")
+            elif effective_status == "Completed":
+                flash("This event is already marked completed.", "info")
+            elif not has_event_started(event_row["event_date"], event_row["start_time"]):
+                flash(
+                    "An event can only be marked completed after its scheduled start time.",
+                    "warning",
+                )
+            else:
+                conn.execute(
+                    "UPDATE events SET status = 'Completed' WHERE id = ?;",
+                    (event_id,),
+                )
+                flash(
+                    f"Event '{event_row['title']}' marked as Completed.",
+                    "success",
+                )
+
+        return redirect(url_for("organizer_events"))
+
+    @app.route("/organizer/events/<int:event_id>/delete", methods=["POST"])
+    @role_required("organizer")
+    def organizer_delete_event(event_id: int):
+        with transaction(app.config["DATABASE"]) as conn:
+            event_row = conn.execute(
+                "SELECT id, title FROM events WHERE id = ?;", (event_id,)
+            ).fetchone()
+            if event_row is None:
+                abort(404)
+
+            reg_count = conn.execute(
+                "SELECT COUNT(*) AS total FROM registrations WHERE event_id = ?;",
+                (event_id,),
+            ).fetchone()["total"]
+
+            if reg_count > 0:
+                flash(
+                    f"Cannot delete '{event_row['title']}' because {reg_count} registration record(s) exist. Cancel the event instead to preserve history.",
+                    "danger",
+                )
+            else:
+                conn.execute("DELETE FROM events WHERE id = ?;", (event_id,))
+                flash(
+                    f"Event '{event_row['title']}' deleted successfully.",
+                    "success",
+                )
+
+        return redirect(url_for("organizer_events"))
 
     return app
 

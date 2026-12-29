@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date, datetime
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,50}$")
 ROLL_NUMBER_RE = re.compile(r"^[A-Za-z0-9/_-]{2,30}$")
@@ -70,3 +71,90 @@ def validate_student_fields(
         errors.extend(validate_password(password, confirm_password))
 
     return errors
+
+
+def parse_iso_date(value: str) -> date | None:
+    """Parse a YYYY-MM-DD date string or return None if invalid."""
+    try:
+        return datetime.strptime(value, "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
+def parse_time_hhmm(value: str) -> bool:
+    """Return True if value matches 24-hour HH:MM format."""
+    try:
+        datetime.strptime(value, "%H:%M")
+        return True
+    except ValueError:
+        return False
+
+
+def validate_event_fields(
+    title: str,
+    description: str,
+    category: str,
+    venue: str,
+    event_date_str: str,
+    start_time_str: str,
+    deadline_str: str,
+    max_participants_raw: str,
+    is_create: bool = True,
+    original_event_date: str | None = None,
+    min_seats_allowed: int = 1,
+) -> tuple[list[str], int | None]:
+    """Validate event creation/editing fields and return (errors, parsed_seat_limit)."""
+    errors: list[str] = []
+
+    if len(title) < 3 or len(title) > 150:
+        errors.append("Event title must be between 3 and 150 characters.")
+    if len(description) < 10 or len(description) > 2000:
+        errors.append("Event description must be between 10 and 2000 characters.")
+    if category not in EVENT_CATEGORIES:
+        errors.append("Please select a valid event category.")
+    if len(venue) < 2 or len(venue) > 150:
+        errors.append("Venue must be between 2 and 150 characters.")
+
+    parsed_event_date = parse_iso_date(event_date_str)
+    if parsed_event_date is None:
+        errors.append("Please enter a valid event date (YYYY-MM-DD).")
+
+    if not parse_time_hhmm(start_time_str):
+        errors.append("Please enter a valid start time (HH:MM).")
+
+    parsed_deadline = parse_iso_date(deadline_str)
+    if parsed_deadline is None:
+        errors.append("Please enter a valid registration deadline (YYYY-MM-DD).")
+
+    today = date.today()
+    if parsed_event_date is not None:
+        if is_create and parsed_event_date < today:
+            errors.append("Event date cannot be in the past when creating an event.")
+        elif (
+            not is_create
+            and original_event_date != event_date_str
+            and parsed_event_date < today
+        ):
+            errors.append("Updated event date cannot be moved to the past.")
+
+    if parsed_event_date is not None and parsed_deadline is not None:
+        if parsed_deadline > parsed_event_date:
+            errors.append(
+                "Registration deadline must be on or before the event date."
+            )
+
+    seat_limit: int | None = None
+    try:
+        seat_limit = int(max_participants_raw)
+        if seat_limit <= 0:
+            errors.append("Maximum participants must be a positive integer.")
+            seat_limit = None
+        elif seat_limit < min_seats_allowed:
+            errors.append(
+                f"Maximum participants cannot be less than currently registered count ({min_seats_allowed})."
+            )
+            seat_limit = None
+    except (ValueError, TypeError):
+        errors.append("Maximum participants must be a valid positive integer.")
+
+    return errors, seat_limit

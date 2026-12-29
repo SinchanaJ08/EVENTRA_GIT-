@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+
+{% block title %}Events | Eventra{% endblock %}
+{% block page_title %}Events{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2>Event Management</h2>
+    <p class="page-header-subtitle">Create college events, filter schedules, monitor seats, and manage lifecycle status.</p>
+  </div>
+  <a href="{{ url_for('organizer_create_event') }}" class="btn btn-primary">Create Event</a>
+</div>
+
+<section class="card">
+  <form method="GET" action="{{ url_for('organizer_events') }}" class="filter-bar">
+    <div class="filter-item">
+      <label class="form-label" for="filterCategory">Category</label>
+      <select id="filterCategory" name="category" class="form-control">
+        <option value="">All Categories</option>
+        {% for cat in categories %}
+          <option value="{{ cat }}" {% if filters.category == cat %}selected{% endif %}>{{ cat }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="filter-item">
+      <label class="form-label" for="filterStatus">Status</label>
+      <select id="filterStatus" name="status" class="form-control">
+        <option value="">All Statuses</option>
+        {% for st in ['Upcoming', 'Completed', 'Cancelled'] %}
+          <option value="{{ st }}" {% if filters.status == st %}selected{% endif %}>{{ st }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="filter-item">
+      <label class="form-label" for="filterDate">Event Date</label>
+      <input
+        type="date"
+        id="filterDate"
+        name="date"
+        class="form-control"
+        value="{{ filters.date }}"
+      >
+    </div>
+
+    <div class="filter-actions">
+      <button type="submit" class="btn btn-primary">Apply Filters</button>
+      {% if filters.category or filters.status or filters.date %}
+        <a href="{{ url_for('organizer_events') }}" class="btn btn-secondary">Clear</a>
+      {% endif %}
+    </div>
+  </form>
+
+  {% if events %}
+    <div class="table-responsive">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Title</th>
+            <th>Category</th>
+            <th>Date &amp; Time</th>
+            <th>Venue</th>
+            <th>Deadline</th>
+            <th>Seats</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for ev in events %}
+          <tr>
+            <td>#{{ ev.id }}</td>
+            <td><strong>{{ ev.title }}</strong></td>
+            <td><span class="badge badge-purple">{{ ev.category }}</span></td>
+            <td>{{ ev.event_date }}<br><span class="form-help">{{ ev.start_time }}</span></td>
+            <td>{{ ev.venue }}</td>
+            <td>{{ ev.registration_deadline }}</td>
+            <td>{{ ev.registered_count }} / {{ ev.max_participants }}</td>
+            <td>
+              {% if ev.status == 'Upcoming' %}
+                <span class="badge badge-purple">Upcoming</span>
+              {% elif ev.status == 'Completed' %}
+                <span class="badge badge-success">Completed</span>
+              {% else %}
+                <span class="badge badge-danger">Cancelled</span>
+              {% endif %}
+            </td>
+            <td>
+              <div class="actions-row">
+                <a href="{{ url_for('organizer_edit_event', event_id=ev.id) }}" class="btn btn-sm btn-secondary">Edit</a>
+
+                {% if has_endpoint('organizer_event_registrations') %}
+                  <a href="{{ url_for('organizer_event_registrations', event_id=ev.id) }}" class="btn btn-sm btn-light-purple">Registrations</a>
+                {% endif %}
+
+                {% if has_endpoint('organizer_attendance') and ev.status != 'Cancelled' and ev.has_started %}
+                  <a href="{{ url_for('organizer_attendance', event_id=ev.id) }}" class="btn btn-sm btn-light-purple">Attendance</a>
+                {% endif %}
+
+                {% if ev.status == 'Upcoming' and ev.has_started %}
+                  <form method="POST" action="{{ url_for('organizer_complete_event', event_id=ev.id) }}" class="inline-form" data-confirm="Mark '{{ ev.title }}' as Completed?">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-sm btn-success">Complete</button>
+                  </form>
+                {% endif %}
+
+                {% if ev.status == 'Upcoming' %}
+                  <form method="POST" action="{{ url_for('organizer_cancel_event', event_id=ev.id) }}" class="inline-form" data-confirm="Cancel '{{ ev.title }}'? Students will no longer be able to register.">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-sm btn-warning">Cancel</button>
+                  </form>
+                {% endif %}
+
+                {% if ev.total_reg_records == 0 %}
+                  <form method="POST" action="{{ url_for('organizer_delete_event', event_id=ev.id) }}" class="inline-form" data-confirm="Permanently delete '{{ ev.title }}'?">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-sm btn-danger-outline">Delete</button>
+                  </form>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="empty-state">
+      {% if filters.category or filters.status or filters.date %}
+        <div class="empty-state-title">No events match the selected filters.</div>
+        <p class="empty-state-text">Adjust or clear the filters to view all events.</p>
+        <a href="{{ url_for('organizer_events') }}" class="btn btn-secondary">Reset Filters</a>
+      {% else %}
+        <div class="empty-state-title">No events have been created yet.</div>
+        <p class="empty-state-text">Create your first event to open registration for students.</p>
+        <a href="{{ url_for('organizer_create_event') }}" class="btn btn-primary">Create Event</a>
+      {% endif %}
+    </div>
+  {% endif %}
+</section>
+{% endblock %}
