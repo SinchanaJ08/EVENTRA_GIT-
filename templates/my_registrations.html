@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+
+{% block title %}My Registrations | Eventra{% endblock %}
+{% block page_title %}My Registrations{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2>My Event Registrations</h2>
+    <p class="page-header-subtitle">Track your registrations and cancel before the event deadline if needed.</p>
+  </div>
+  <a href="{{ url_for('student_browse_events') }}" class="btn btn-primary">Browse Events</a>
+</div>
+
+<section class="card">
+  {% if registrations %}
+    <div class="table-responsive">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Event</th>
+            <th>Category</th>
+            <th>Date &amp; Venue</th>
+            <th>Deadline</th>
+            <th>Reg. Status</th>
+            <th>Event Status</th>
+            <th>Attendance</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for reg in registrations %}
+          <tr>
+            <td>
+              <strong>{{ reg.title }}</strong><br>
+              <span class="form-help">Registered: {{ reg.registered_at }}</span>
+            </td>
+            <td><span class="badge badge-purple">{{ reg.category }}</span></td>
+            <td>{{ reg.event_date }} ({{ reg.start_time }})<br><span class="form-help">{{ reg.venue }}</span></td>
+            <td>{{ reg.registration_deadline }}</td>
+            <td>
+              {% if reg.registration_status == 'Registered' %}
+                <span class="badge badge-success">Registered</span>
+              {% else %}
+                <span class="badge badge-neutral">Cancelled</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if reg.event_status == 'Upcoming' %}
+                <span class="badge badge-purple">Upcoming</span>
+              {% elif reg.event_status == 'Completed' %}
+                <span class="badge badge-success">Completed</span>
+              {% else %}
+                <span class="badge badge-danger">Cancelled</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if reg.attendance_status == 'Present' %}
+                <span class="badge badge-success">Present</span>
+              {% elif reg.attendance_status == 'Absent' %}
+                <span class="badge badge-danger">Absent</span>
+              {% else %}
+                <span class="badge badge-neutral">Pending</span>
+              {% endif %}
+            </td>
+            <td>
+              <div class="actions-row">
+                {% if reg.can_cancel %}
+                  <form method="POST" action="{{ url_for('student_cancel_registration', reg_id=reg.registration_id) }}" class="inline-form" data-confirm="Cancel registration for '{{ reg.title }}'?">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-sm btn-danger-outline">Cancel</button>
+                  </form>
+                {% endif %}
+                {% if has_endpoint('student_certificate_view') and reg.event_status == 'Completed' and reg.registration_status == 'Registered' and reg.attendance_status == 'Present' %}
+                  <a href="{{ url_for('student_certificate_view', reg_id=reg.registration_id) }}" class="btn btn-sm btn-primary">Certificate</a>
+                {% endif %}
+                {% if not reg.can_cancel and not (has_endpoint('student_certificate_view') and reg.event_status == 'Completed' and reg.registration_status == 'Registered' and reg.attendance_status == 'Present') %}
+                  <span class="form-help">—</span>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="empty-state">
+      <div class="empty-state-title">You have not registered for any events yet.</div>
+      <p class="empty-state-text">Browse upcoming college events to reserve your seat.</p>
+      <a href="{{ url_for('student_browse_events') }}" class="btn btn-primary">Browse Upcoming Events</a>
+    </div>
+  {% endif %}
+</section>
+{% endblock %}
