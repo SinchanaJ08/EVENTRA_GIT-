@@ -530,10 +530,14 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         try:
             row = conn.execute(
                 """
-                SELECT category, cover_image_url, cover_image_data,
-                       cover_image_mime, cover_hash
-                FROM events
-                WHERE id = ?;
+                SELECT e.category,
+                       COALESCE(ec.cover_image_url, '') AS cover_image_url,
+                       ec.cover_image_data,
+                       COALESCE(ec.cover_image_mime, '') AS cover_image_mime,
+                       COALESCE(ec.cover_hash, '') AS cover_hash
+                FROM events e
+                LEFT JOIN event_covers ec ON ec.event_id = e.id
+                WHERE e.id = ?;
                 """,
                 (event_id,),
             ).fetchone()
@@ -612,11 +616,13 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 SELECT e.id, e.title, e.description, e.category, e.venue,
                        e.event_date, e.start_time, e.registration_deadline,
                        e.max_participants, e.status,
-                       e.cover_image_url, e.cover_hash,
+                       COALESCE(MAX(ec.cover_image_url), '') AS cover_image_url,
+                       COALESCE(MAX(ec.cover_hash), '') AS cover_hash,
                        COALESCE(NULLIF(u.full_name, ''), u.username) AS organizer_name,
                        COALESCE(SUM(CASE WHEN r.status = 'Registered' THEN 1 ELSE 0 END), 0) AS registered_count
                 FROM events e
                 JOIN users u ON u.id = e.created_by
+                LEFT JOIN event_covers ec ON ec.event_id = e.id
                 LEFT JOIN registrations r ON r.event_id = e.id
                 WHERE e.status = 'Upcoming'
                 GROUP BY e.id, u.id
@@ -713,11 +719,13 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 SELECT e.id, e.title, e.description, e.category, e.venue,
                        e.event_date, e.start_time, e.registration_deadline,
                        e.max_participants, e.status,
-                       e.cover_image_url, e.cover_hash,
+                       COALESCE(MAX(ec.cover_image_url), '') AS cover_image_url,
+                       COALESCE(MAX(ec.cover_hash), '') AS cover_hash,
                        COALESCE(NULLIF(u.full_name, ''), u.username) AS organizer_name,
                        COALESCE(SUM(CASE WHEN r.status = 'Registered' THEN 1 ELSE 0 END), 0) AS registered_count
                 FROM events e
                 JOIN users u ON u.id = e.created_by
+                LEFT JOIN event_covers ec ON ec.event_id = e.id
                 LEFT JOIN registrations r ON r.event_id = e.id
                 WHERE {where_sql}
                 GROUP BY e.id, u.id
@@ -789,11 +797,13 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 SELECT e.id, e.title, e.description, e.category, e.venue,
                        e.event_date, e.start_time, e.registration_deadline,
                        e.max_participants, e.status, e.created_by, e.created_at,
-                       e.cover_image_url, e.cover_hash,
+                       COALESCE(MAX(ec.cover_image_url), '') AS cover_image_url,
+                       COALESCE(MAX(ec.cover_hash), '') AS cover_hash,
                        COALESCE(NULLIF(u.full_name, ''), u.username) AS organizer_name,
                        COALESCE(SUM(CASE WHEN r.status = 'Registered' THEN 1 ELSE 0 END), 0) AS registered_count
                 FROM events e
                 JOIN users u ON u.id = e.created_by
+                LEFT JOIN event_covers ec ON ec.event_id = e.id
                 LEFT JOIN registrations r ON r.event_id = e.id
                 WHERE e.id = ?
                 GROUP BY e.id, u.id;
@@ -805,9 +815,12 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             related_rows = conn.execute(
                 """
                 SELECT e.id, e.title, e.category, e.venue, e.event_date, e.start_time,
-                       e.max_participants, e.status, e.cover_image_url, e.cover_hash,
+                       e.max_participants, e.status,
+                       COALESCE(MAX(ec.cover_image_url), '') AS cover_image_url,
+                       COALESCE(MAX(ec.cover_hash), '') AS cover_hash,
                        COALESCE(SUM(CASE WHEN r.status = 'Registered' THEN 1 ELSE 0 END), 0) AS registered_count
                 FROM events e
+                LEFT JOIN event_covers ec ON ec.event_id = e.id
                 LEFT JOIN registrations r ON r.event_id = e.id
                 WHERE e.status = 'Upcoming' AND e.id != ?
                 GROUP BY e.id
@@ -1638,10 +1651,12 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 SELECT e.id, e.title, e.description, e.category, e.venue,
                        e.event_date, e.start_time, e.registration_deadline,
                        e.max_participants, e.status, e.created_by,
-                       e.cover_image_url, e.cover_hash,
+                       COALESCE(MAX(ec.cover_image_url), '') AS cover_image_url,
+                       COALESCE(MAX(ec.cover_hash), '') AS cover_hash,
                        COALESCE(SUM(CASE WHEN r.status = 'Registered' THEN 1 ELSE 0 END), 0) AS registered_count,
                        COUNT(r.id) AS total_reg_records
                 FROM events e
+                LEFT JOIN event_covers ec ON ec.event_id = e.id
                 LEFT JOIN registrations r ON r.event_id = e.id
                 {where_sql}
                 GROUP BY e.id
@@ -1754,15 +1769,15 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                                 "An event with the same title, date, and venue already exists."
                             )
                         else:
-                            conn.execute(
+                            new_event_id = insert_returning_id(
+                                conn,
                                 """
                                 INSERT INTO events (
                                     title, description, category, venue,
                                     event_date, start_time, registration_deadline,
-                                    max_participants, status, created_by,
-                                    cover_image_url, cover_image_data, cover_image_mime, cover_hash
+                                    max_participants, status, created_by
                                 )
-                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Upcoming', ?, ?, ?, ?, ?);
+                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Upcoming', ?)
                                 """,
                                 (
                                     title,
@@ -1774,12 +1789,26 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                                     deadline_str,
                                     seat_limit,
                                     g.current_user["id"],
-                                    cover_url,
-                                    cover_blob,
-                                    cover_mime,
-                                    cover_hash,
                                 ),
                             )
+                            if cover_blob is not None or cover_url:
+                                conn.execute(
+                                    """
+                                    INSERT INTO event_covers (
+                                        event_id, cover_image_url, cover_image_data,
+                                        cover_image_mime, cover_hash, updated_at
+                                    )
+                                    VALUES (?, ?, ?, ?, ?, ?);
+                                    """,
+                                    (
+                                        new_event_id,
+                                        cover_url,
+                                        cover_blob,
+                                        cover_mime,
+                                        cover_hash,
+                                        local_timestamp(),
+                                    ),
+                                )
                 except DB_INTEGRITY_ERRORS:
                     errors.append(
                         "An event with the same title, date, and venue already exists."
@@ -1807,12 +1836,15 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             sync_past_events_status(conn)
             event_row = conn.execute(
                 """
-                SELECT id, title, description, category, venue, event_date,
-                       start_time, registration_deadline, max_participants,
-                       status, created_by, created_at, cover_image_url,
-                       cover_image_mime, cover_hash
-                FROM events
-                WHERE id = ?;
+                SELECT e.id, e.title, e.description, e.category, e.venue, e.event_date,
+                       e.start_time, e.registration_deadline, e.max_participants,
+                       e.status, e.created_by, e.created_at,
+                       COALESCE(ec.cover_image_url, '') AS cover_image_url,
+                       COALESCE(ec.cover_image_mime, '') AS cover_image_mime,
+                       COALESCE(ec.cover_hash, '') AS cover_hash
+                FROM events e
+                LEFT JOIN event_covers ec ON ec.event_id = e.id
+                WHERE e.id = ?;
                 """,
                 (event_id,),
             ).fetchone()
@@ -1909,67 +1941,13 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                             errors.append(
                                 "Another event with the same title, date, and venue already exists."
                             )
-                        elif blob_action == "set":
-                            conn.execute(
-                                """
-                                UPDATE events
-                                SET title = ?, description = ?, category = ?, venue = ?,
-                                    event_date = ?, start_time = ?, registration_deadline = ?,
-                                    max_participants = ?, status = ?,
-                                    cover_image_url = ?, cover_image_data = ?,
-                                    cover_image_mime = ?, cover_hash = ?
-                                WHERE id = ?;
-                                """,
-                                (
-                                    title,
-                                    description,
-                                    category,
-                                    venue,
-                                    event_date_str,
-                                    start_time_str,
-                                    deadline_str,
-                                    seat_limit,
-                                    new_status,
-                                    cover_url,
-                                    cover_blob,
-                                    cover_mime,
-                                    cover_hash,
-                                    event_id,
-                                ),
-                            )
-                        elif blob_action == "clear":
-                            conn.execute(
-                                """
-                                UPDATE events
-                                SET title = ?, description = ?, category = ?, venue = ?,
-                                    event_date = ?, start_time = ?, registration_deadline = ?,
-                                    max_participants = ?, status = ?,
-                                    cover_image_url = ?, cover_image_data = NULL,
-                                    cover_image_mime = '', cover_hash = ''
-                                WHERE id = ?;
-                                """,
-                                (
-                                    title,
-                                    description,
-                                    category,
-                                    venue,
-                                    event_date_str,
-                                    start_time_str,
-                                    deadline_str,
-                                    seat_limit,
-                                    new_status,
-                                    cover_url,
-                                    event_id,
-                                ),
-                            )
                         else:
                             conn.execute(
                                 """
                                 UPDATE events
                                 SET title = ?, description = ?, category = ?, venue = ?,
                                     event_date = ?, start_time = ?, registration_deadline = ?,
-                                    max_participants = ?, status = ?,
-                                    cover_image_url = ?
+                                    max_participants = ?, status = ?
                                 WHERE id = ?;
                                 """,
                                 (
@@ -1982,10 +1960,64 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                                     deadline_str,
                                     seat_limit,
                                     new_status,
-                                    cover_url,
                                     event_id,
                                 ),
                             )
+                            if blob_action == "set":
+                                conn.execute(
+                                    """
+                                    INSERT INTO event_covers (
+                                        event_id, cover_image_url, cover_image_data,
+                                        cover_image_mime, cover_hash, updated_at
+                                    )
+                                    VALUES (?, ?, ?, ?, ?, ?)
+                                    ON CONFLICT (event_id) DO UPDATE SET
+                                        cover_image_url = EXCLUDED.cover_image_url,
+                                        cover_image_data = EXCLUDED.cover_image_data,
+                                        cover_image_mime = EXCLUDED.cover_image_mime,
+                                        cover_hash = EXCLUDED.cover_hash,
+                                        updated_at = EXCLUDED.updated_at;
+                                    """,
+                                    (
+                                        event_id,
+                                        cover_url,
+                                        cover_blob,
+                                        cover_mime,
+                                        cover_hash,
+                                        local_timestamp(),
+                                    ),
+                                )
+                            elif blob_action == "clear":
+                                if cover_url:
+                                    conn.execute(
+                                        """
+                                        INSERT INTO event_covers (
+                                            event_id, cover_image_url, cover_image_data,
+                                            cover_image_mime, cover_hash, updated_at
+                                        )
+                                        VALUES (?, ?, NULL, '', '', ?)
+                                        ON CONFLICT (event_id) DO UPDATE SET
+                                            cover_image_url = EXCLUDED.cover_image_url,
+                                            cover_image_data = NULL,
+                                            cover_image_mime = '',
+                                            cover_hash = '',
+                                            updated_at = EXCLUDED.updated_at;
+                                        """,
+                                        (event_id, cover_url, local_timestamp()),
+                                    )
+                                else:
+                                    conn.execute(
+                                        "DELETE FROM event_covers WHERE event_id = ?;",
+                                        (event_id,),
+                                    )
+                            elif (
+                                not event_dict.get("cover_hash")
+                                and event_dict.get("cover_image_url")
+                            ):
+                                conn.execute(
+                                    "DELETE FROM event_covers WHERE event_id = ?;",
+                                    (event_id,),
+                                )
                 except DB_INTEGRITY_ERRORS:
                     errors.append(
                         "Another event with the same title, date, and venue already exists."
@@ -2091,6 +2123,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     "danger",
                 )
             else:
+                conn.execute("DELETE FROM event_covers WHERE event_id = ?;", (event_id,))
                 conn.execute("DELETE FROM events WHERE id = ?;", (event_id,))
                 flash(
                     f"Event '{event_row['title']}' deleted successfully.",
@@ -2149,10 +2182,12 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 SELECT e.id, e.title, e.description, e.category, e.venue,
                        e.event_date, e.start_time, e.registration_deadline,
                        e.max_participants, e.status,
-                       e.cover_image_url, e.cover_hash,
+                       COALESCE(MAX(ec.cover_image_url), '') AS cover_image_url,
+                       COALESCE(MAX(ec.cover_hash), '') AS cover_hash,
                        COALESCE(SUM(CASE WHEN r_all.status = 'Registered' THEN 1 ELSE 0 END), 0) AS registered_count,
                        MAX(CASE WHEN r_me.status = 'Registered' THEN r_me.id ELSE NULL END) AS my_registration_id
                 FROM events e
+                LEFT JOIN event_covers ec ON ec.event_id = e.id
                 LEFT JOIN registrations r_all ON r_all.event_id = e.id
                 LEFT JOIN registrations r_me ON r_me.event_id = e.id AND r_me.student_id = ?
                 WHERE {where_sql}
@@ -2222,13 +2257,15 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 SELECT e.id, e.title, e.description, e.category, e.venue,
                        e.event_date, e.start_time, e.registration_deadline,
                        e.max_participants, e.status, e.created_by, e.created_at,
-                       e.cover_image_url, e.cover_hash,
+                       COALESCE(MAX(ec.cover_image_url), '') AS cover_image_url,
+                       COALESCE(MAX(ec.cover_hash), '') AS cover_hash,
                        COALESCE(NULLIF(u.full_name, ''), u.username) AS organizer_name,
                        COALESCE(SUM(CASE WHEN r_all.status = 'Registered' THEN 1 ELSE 0 END), 0) AS registered_count,
                        MAX(CASE WHEN r_me.status = 'Registered' THEN r_me.id ELSE NULL END) AS my_registration_id,
                        MAX(CASE WHEN r_me.student_id = ? THEN r_me.status ELSE NULL END) AS my_registration_status
                 FROM events e
                 JOIN users u ON u.id = e.created_by
+                LEFT JOIN event_covers ec ON ec.event_id = e.id
                 LEFT JOIN registrations r_all ON r_all.event_id = e.id
                 LEFT JOIN registrations r_me ON r_me.event_id = e.id AND r_me.student_id = ?
                 WHERE e.id = ?
@@ -2242,9 +2279,12 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             related_rows = conn.execute(
                 """
                 SELECT e.id, e.title, e.category, e.venue, e.event_date, e.start_time,
-                       e.max_participants, e.status, e.cover_image_url, e.cover_hash,
+                       e.max_participants, e.status,
+                       COALESCE(MAX(ec.cover_image_url), '') AS cover_image_url,
+                       COALESCE(MAX(ec.cover_hash), '') AS cover_hash,
                        COALESCE(SUM(CASE WHEN r.status = 'Registered' THEN 1 ELSE 0 END), 0) AS registered_count
                 FROM events e
+                LEFT JOIN event_covers ec ON ec.event_id = e.id
                 LEFT JOIN registrations r ON r.event_id = e.id
                 WHERE e.status = 'Upcoming' AND e.id != ?
                 GROUP BY e.id

@@ -547,24 +547,25 @@ def _migration_002_preserve_compatibility(conn: Any) -> None:
 
 
 def _migration_003_event_cover_media(conn: Any) -> None:
-    """Add optional custom cover image URL and binary storage columns to events."""
+    """Create the event_covers table for optional uploaded posters and cover URLs."""
     is_pg = getattr(conn, "is_postgres", False)
     blob_type = "BYTEA" if is_pg else "BLOB"
-    if not _column_exists(conn, "events", "cover_image_url"):
+    conn.execute(
+        f"""
+        CREATE TABLE IF NOT EXISTS event_covers (
+            event_id INTEGER PRIMARY KEY,
+            cover_image_url TEXT NOT NULL DEFAULT '',
+            cover_image_data {blob_type},
+            cover_image_mime TEXT NOT NULL DEFAULT '',
+            cover_hash TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL DEFAULT ''
+        );
+        """
+    )
+    if is_pg:
+        conn.execute("ALTER TABLE event_covers ENABLE ROW LEVEL SECURITY;")
         conn.execute(
-            "ALTER TABLE events ADD COLUMN cover_image_url TEXT NOT NULL DEFAULT '';"
-        )
-    if not _column_exists(conn, "events", "cover_image_data"):
-        conn.execute(
-            f"ALTER TABLE events ADD COLUMN cover_image_data {blob_type};"
-        )
-    if not _column_exists(conn, "events", "cover_image_mime"):
-        conn.execute(
-            "ALTER TABLE events ADD COLUMN cover_image_mime TEXT NOT NULL DEFAULT '';"
-        )
-    if not _column_exists(conn, "events", "cover_hash"):
-        conn.execute(
-            "ALTER TABLE events ADD COLUMN cover_hash TEXT NOT NULL DEFAULT '';"
+            "REVOKE ALL ON TABLE event_covers FROM PUBLIC, anon, authenticated;"
         )
 
 
