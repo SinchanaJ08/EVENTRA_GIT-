@@ -4,7 +4,7 @@
 {% block page_title %}Events{% endblock %}
 
 {% block content %}
-<div class="page-header">
+<div class="page-header" data-reveal>
   <div>
     <h2>Event Management</h2>
     <p class="page-header-subtitle">Create college events, filter schedules, monitor seats, and manage lifecycle status.</p>
@@ -12,7 +12,7 @@
   <a href="{{ url_for('organizer_create_event') }}" class="btn btn-primary">Create Event</a>
 </div>
 
-<section class="card">
+<section class="card" data-reveal>
   <form method="GET" action="{{ url_for('organizer_events') }}" class="filter-bar">
     <div class="filter-item">
       <label class="form-label" for="filterCategory">Category</label>
@@ -61,9 +61,8 @@
             <th>ID</th>
             <th>Title</th>
             <th>Category</th>
-            <th>Date &amp; Time</th>
+            <th>Date &amp; Deadline</th>
             <th>Venue</th>
-            <th>Deadline</th>
             <th>Seats</th>
             <th>Status</th>
             <th>Actions</th>
@@ -75,10 +74,17 @@
             <td>#{{ ev.id }}</td>
             <td><strong>{{ ev.title }}</strong></td>
             <td><span class="badge badge-purple">{{ ev.category }}</span></td>
-            <td>{{ ev.event_date }}<br><span class="form-help">{{ ev.start_time }}</span></td>
+            <td>
+              <div>{{ ev.event_date }} · {{ ev.start_time }}</div>
+              <span class="form-help">Due: {{ ev.registration_deadline }}</span>
+            </td>
             <td>{{ ev.venue }}</td>
-            <td>{{ ev.registration_deadline }}</td>
-            <td>{{ ev.registered_count }} / {{ ev.max_participants }}</td>
+            <td style="min-width: 96px;">
+              <div>{{ ev.registered_count }} / {{ ev.max_participants }}</div>
+              <div class="occupancy-track">
+                <div class="occupancy-fill" style="width: {{ ((ev.registered_count * 100) // (ev.max_participants or 1)) if ev.max_participants else 0 }}%;"></div>
+              </div>
+            </td>
             <td>
               {% if ev.status == 'Upcoming' %}
                 <span class="badge badge-purple">Upcoming</span>
