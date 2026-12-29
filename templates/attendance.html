@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+
+{% block title %}Attendance | Eventra{% endblock %}
+{% block page_title %}Event Attendance{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2>Event Attendance</h2>
+    <p class="page-header-subtitle">Select a started event, mark Present or Absent for registered students, and save atomically.</p>
+  </div>
+  <a href="{{ url_for('organizer_events') }}" class="btn btn-secondary">Back to Events</a>
+</div>
+
+<section class="card">
+  <form method="GET" action="{{ url_for('organizer_attendance') }}" class="filter-bar">
+    <div class="filter-item">
+      <label class="form-label" for="eventSelect">Select Event</label>
+      <select id="eventSelect" name="event_id" class="form-control" required>
+        <option value="">Choose an event...</option>
+        {% for ev in events %}
+          <option value="{{ ev.id }}" {% if selected_event and selected_event.id == ev.id %}selected{% endif %}>
+            {{ ev.title }} ({{ ev.event_date }} · {{ ev.start_time }}) —
+            {% if ev.has_started %}Ready{% else %}Starts Later{% endif %}
+            ({{ ev.registered_count }} registered)
+          </option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="filter-actions">
+      <button type="submit" class="btn btn-primary">Load Registered Students</button>
+    </div>
+  </form>
+
+  {% if not events %}
+    <div class="empty-state">
+      <div class="empty-state-title">No active events available for attendance.</div>
+      <p class="empty-state-text">Create an event first, then return here once the event starts.</p>
+      <a href="{{ url_for('organizer_create_event') }}" class="btn btn-primary">Create Event</a>
+    </div>
+  {% elif selected_event %}
+    <div class="profile-banner">
+      <div>
+        <div class="profile-item-label">Event</div>
+        <div class="profile-item-value">{{ selected_event.title }}</div>
+      </div>
+      <div>
+        <div class="profile-item-label">Schedule &amp; Venue</div>
+        <div class="profile-item-value">{{ selected_event.event_date }} at {{ selected_event.start_time }} · {{ selected_event.venue }}</div>
+      </div>
+      <div>
+        <div class="profile-item-label">Event Status</div>
+        <div class="profile-item-value">{{ selected_event.status }}</div>
+      </div>
+    </div>
+
+    {% if selected_event.status == 'Cancelled' %}
+      <div class="alert alert-danger">
+        <span>Attendance cannot be marked because this event is cancelled.</span>
+      </div>
+    {% elif not selected_event.has_started %}
+      <div class="alert alert-warning">
+        <span>This event has not started yet ({{ selected_event.event_date }} at {{ selected_event.start_time }}). Attendance becomes available once the event starts.</span>
+      </div>
+    {% elif attendees %}
+      <div class="attendance-summary-bar">
+        <div>
+          <strong>Registered Students:</strong> {{ attendees|length }}
+          &nbsp;·&nbsp; <span class="badge badge-success">Present: {{ present_total }}</span>
+          &nbsp; <span class="badge badge-danger">Absent: {{ absent_total }}</span>
+        </div>
+        <div class="actions-row">
+          <button type="button" class="btn btn-sm btn-light-purple" data-mark-all="Present">Mark All Present</button>
+          <button type="button" class="btn btn-sm btn-secondary" data-mark-all="Absent">Mark All Absent</button>
+        </div>
+      </div>
+
+      <form method="POST" action="{{ url_for('organizer_attendance') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="event_id" value="{{ selected_event.id }}">
+
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Student Name</th>
+                <th>Roll Number</th>
+                <th>Department &amp; Year</th>
+                <th>Attendance</th>
+                <th>Last Updated</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for person in attendees %}
+              <tr>
+                <td><strong>{{ person.full_name }}</strong></td>
+                <td><span class="code-pill">{{ person.roll_number }}</span></td>
+                <td>{{ person.department }} · {{ person.year }}</td>
+                <td>
+                  <div class="attendance-radio-group">
+                    <label class="radio-pill">
+                      <input
+                        type="radio"
+                        name="attendance_{{ person.registration_id }}"
+                        value="Present"
+                        data-attendance-radio
+                        {% if person.attendance_status == 'Present' %}checked{% endif %}
+                        required
+                      >
+                      <span>Present</span>
+                    </label>
+                    <label class="radio-pill">
+                      <input
+                        type="radio"
+                        name="attendance_{{ person.registration_id }}"
+                        value="Absent"
+                        data-attendance-radio
+                        {% if person.attendance_status == 'Absent' %}checked{% endif %}
+                        required
+                      >
+                      <span>Absent</span>
+                    </label>
+                  </div>
+                </td>
+                <td>
+                  {% if person.marked_at %}
+                    <span class="form-help">{{ person.marked_at }} by {{ person.marked_by_name }}</span>
+                  {% else %}
+                    <span class="badge badge-neutral">Not Marked</span>
+                  {% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="actions-row" style="margin-top: 20px;">
+          <button type="submit" class="btn btn-primary">Save Attendance</button>
+        </div>
+      </form>
+    {% else %}
+      <div class="empty-state">
+        <div class="empty-state-title">No registered students for this event.</div>
+        <p class="empty-state-text">Only students with status Registered appear in the attendance roster.</p>
+      </div>
+    {% endif %}
+  {% endif %}
+</section>
+{% endblock %}
