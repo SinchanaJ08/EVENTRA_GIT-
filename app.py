@@ -84,6 +84,18 @@ def _organizer_exists(db_path: str) -> bool:
         conn.close()
 
 
+def _get_student_for_user(conn: sqlite3.Connection, user_id: int) -> sqlite3.Row | None:
+    """Fetch the active student profile linked to an authenticated user ID."""
+    return conn.execute(
+        """
+        SELECT id, user_id, full_name, roll_number, department, year, is_active
+        FROM students
+        WHERE user_id = ? AND is_active = 1;
+        """,
+        (user_id,),
+    ).fetchone()
+
+
 def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     """Create and configure the Eventra Flask application."""
     app = Flask(__name__)
@@ -238,6 +250,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 return redirect(url_for("organizer_dashboard"))
             if "student_dashboard" in app.view_functions:
                 return redirect(url_for("student_dashboard"))
+            if "student_browse_events" in app.view_functions:
+                return redirect(url_for("student_browse_events"))
         return redirect(url_for("login"))
 
     @app.route("/setup", methods=["GET", "POST"])
@@ -353,6 +367,8 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                         return redirect(url_for("organizer_dashboard"))
                     if "student_dashboard" in app.view_functions:
                         return redirect(url_for("student_dashboard"))
+                    if "student_browse_events" in app.view_functions:
+                        return redirect(url_for("student_browse_events"))
                     return redirect(url_for("index"))
 
         return render_template("login.html", errors=errors, form_data=form_data)
@@ -1107,6 +1123,208 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 )
 
         return redirect(url_for("organizer_events"))
+
+    @app.route("/student/events")
+    @role_required("student")
+    def student_browse_events():
+        category_filter = request.args.get("category", "").strip()
+        search_query = request.args.get("q", "").strip()
+        today_str = date.today().isoformat()
+
+        with transaction(app.config["DATABASE"]) as conn:
+            sync_past_events_status(conn)
+            student = _get_student_for_user(conn, g.current_user["id"])
+            if student is None:
+                abort(403)
+
+            clauses = ["e.status = 'Upcoming'"]
+            params: list[Any] = [student["id"]]
+            if category_filter in EVENT_CATEGORIES:
+                clauses.append("e.category = ?")
+                params.append(category_filter)
+            if search_query:
+                like_term = f"%{search_query}%"
+                clauses.append("(e.title LIKE ? OR e.venue LIKE ? OR e.description LIKE ?)")
+                params.extend([like_term, like_term, like_term])
+
+            where_sql = " AND ".join(clauses)
+            rows = conn.execute(
+                f"""
+                SELECT e.id, e.title, e.description, e.category, e.venue,
+                       e.event_date, e.start_time, e.registration_deadline,
+                       e.max_participants, e.status,
+                       COALESCE(SUM(CASE WHEN r_all.status = 'Registered' THEN 1 ELSE 0 END), 0) AS registered_count,
+                       MAX(CASE WHEN r_me.status = 'Registered' THEN r_me.id ELSE NULL END) AS my_registration_id
+                FROM events e
+                LEFT JOIN registrations r_all ON r_all.event_id = e.id
+                LEFT JOIN registrations r_me ON r_me.event_id = e.id AND r_me.student_id = ?
+                WHERE {where_sql}
+                GROUP BY e.id
+                ORDER BY e.event_date ASC, e.start_time ASC;
+                """,
+                params,
+            ).fetchall()
+
+        events_list = []
+        for row in rows:
+            item = dict(row)
+            item["status"] = compute_effective_event_status(
+                item["event_date"], item["status"]
+            )
+            item["remaining_seats"] = max(
+                0, item["max_participants"] - item["registered_count"]
+            )
+            item["deadline_passed"] = today_str > item["registration_deadline"]
+            events_list.append(item)
+
+        return render_template(
+            "browse_events.html",
+            active_nav="browse_events",
+            events=events_list,
+            categories=EVENT_CATEGORIES,
+            filters={"category": category_filter, "q": search_query},
+        )
+
+    @app.route("/student/events/<int:event_id>")
+    @role_required("student")
+    def student_event_detail(event_id: int):
+        today_str = date.today().isoformat()
+        with transaction(app.config["DATABASE"]) as conn:
+            sync_past_events_status(conn)
+            student = _get_student_for_user(conn, g.current_user["id"])
+            if student is None:
+                abort(403)
+
+            row = conn.execute(
+                """
+                SELECT e.*, COALESCE(NULLIF(u.full_name, ''), u.username) AS organizer_name,
+                       COALESCE(SUM(CASE WHEN r_all.status = 'Registered' THEN 1 ELSE 0 END), 0) AS registered_count,
+                       MAX(CASE WHEN r_me.status = 'Registered' THEN r_me.id ELSE NULL END) AS my_registration_id,
+                       MAX(CASE WHEN r_me.student_id = ? THEN r_me.status ELSE NULL END) AS my_registration_status
+                FROM events e
+                JOIN users u ON u.id = e.created_by
+                LEFT JOIN registrations r_all ON r_all.event_id = e.id
+                LEFT JOIN registrations r_me ON r_me.event_id = e.id AND r_me.student_id = ?
+                WHERE e.id = ?
+                GROUP BY e.id;
+                """,
+                (student["id"], student["id"], event_id),
+            ).fetchone()
+
+        if row is None:
+            abort(404)
+
+        event_item = dict(row)
+        event_item["status"] = compute_effective_event_status(
+            event_item["event_date"], event_item["status"]
+        )
+        event_item["remaining_seats"] = max(
+            0, event_item["max_participants"] - event_item["registered_count"]
+        )
+        event_item["deadline_passed"] = (
+            today_str > event_item["registration_deadline"]
+        )
+
+        return render_template(
+            "event_detail.html",
+            active_nav="browse_events",
+            event=event_item,
+        )
+
+    @app.route("/student/events/<int:event_id>/register", methods=["POST"])
+    @role_required("student")
+    def student_register_event(event_id: int):
+        today_str = date.today().isoformat()
+        next_url = request.form.get("next") or url_for("student_browse_events")
+        if not next_url.startswith("/"):
+            next_url = url_for("student_browse_events")
+
+        with transaction(app.config["DATABASE"]) as conn:
+            sync_past_events_status(conn)
+            student = _get_student_for_user(conn, g.current_user["id"])
+            if student is None:
+                abort(403)
+
+            event_row = conn.execute(
+                """
+                SELECT id, title, event_date, registration_deadline, max_participants, status
+                FROM events
+                WHERE id = ?;
+                """,
+                (event_id,),
+            ).fetchone()
+            if event_row is None:
+                abort(404)
+
+            effective_status = compute_effective_event_status(
+                event_row["event_date"], event_row["status"]
+            )
+            if effective_status != "Upcoming":
+                flash(
+                    f"Registration is closed because this event is {effective_status.lower()}.",
+                    "danger",
+                )
+                return redirect(next_url)
+
+            if today_str > event_row["registration_deadline"]:
+                flash(
+                    "Registration failed: the registration deadline for this event has passed.",
+                    "danger",
+                )
+                return redirect(next_url)
+
+            existing_reg = conn.execute(
+                """
+                SELECT id, status
+                FROM registrations
+                WHERE student_id = ? AND event_id = ?;
+                """,
+                (student["id"], event_id),
+            ).fetchone()
+            if existing_reg and existing_reg["status"] == "Registered":
+                flash("You are already registered for this event.", "warning")
+                return redirect(next_url)
+
+            active_seats = conn.execute(
+                """
+                SELECT COUNT(*) AS total
+                FROM registrations
+                WHERE event_id = ? AND status = 'Registered';
+                """,
+                (event_id,),
+            ).fetchone()["total"]
+
+            if active_seats >= event_row["max_participants"]:
+                flash(
+                    "Registration failed: all seats for this event are currently full.",
+                    "danger",
+                )
+                return redirect(next_url)
+
+            if existing_reg:
+                conn.execute(
+                    """
+                    UPDATE registrations
+                    SET status = 'Registered', registered_at = datetime('now', 'localtime')
+                    WHERE id = ?;
+                    """,
+                    (existing_reg["id"],),
+                )
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO registrations (student_id, event_id, status, registered_at)
+                    VALUES (?, ?, 'Registered', datetime('now', 'localtime'));
+                    """,
+                    (student["id"], event_id),
+                )
+
+            flash(
+                f"Successfully registered for '{event_row['title']}'.",
+                "success",
+            )
+
+        return redirect(next_url)
 
     return app
 
