@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+
+{% block title %}Student Dashboard | Eventra{% endblock %}
+{% block page_title %}Student Dashboard{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2>Welcome, {{ student.full_name }}</h2>
+    <p class="page-header-subtitle">Your personal Eventra summary, upcoming registrations, and earned certificates.</p>
+  </div>
+  <a href="{{ url_for('student_browse_events') }}" class="btn btn-primary">Browse Events</a>
+</div>
+
+<section class="profile-banner" aria-label="Student profile">
+  <div>
+    <div class="profile-item-label">Student Name</div>
+    <div class="profile-item-value">{{ student.full_name }}</div>
+  </div>
+  <div>
+    <div class="profile-item-label">Roll Number</div>
+    <div class="profile-item-value">{{ student.roll_number }}</div>
+  </div>
+  <div>
+    <div class="profile-item-label">Department &amp; Year</div>
+    <div class="profile-item-value">{{ student.department }} · {{ student.year }}</div>
+  </div>
+</section>
+
+<section class="stats-grid" aria-label="Student participation statistics">
+  <div class="stat-card">
+    <div class="stat-label">Total Events Registered</div>
+    <div class="stat-value">{{ stats.total_registered }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Events Attended</div>
+    <div class="stat-value stat-accent">{{ stats.events_attended }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Upcoming Registered Events</div>
+    <div class="stat-value">{{ stats.upcoming_registered }}</div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-header">
+    <h3 class="card-title">Upcoming Registered Events</h3>
+    <a href="{{ url_for('student_registrations') }}" class="btn btn-sm btn-light-purple">View All Registrations</a>
+  </div>
+
+  {% if upcoming_events %}
+    <div class="table-responsive">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Event Title</th>
+            <th>Category</th>
+            <th>Date &amp; Time</th>
+            <th>Venue</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for ev in upcoming_events %}
+          <tr>
+            <td><strong>{{ ev.title }}</strong></td>
+            <td><span class="badge badge-purple">{{ ev.category }}</span></td>
+            <td>{{ ev.event_date }} at {{ ev.start_time }}</td>
+            <td>{{ ev.venue }}</td>
+            <td>
+              <a href="{{ url_for('student_event_detail', event_id=ev.event_id) }}" class="btn btn-sm btn-secondary">View Details</a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="empty-state">
+      <div class="empty-state-title">No upcoming registered events yet.</div>
+      <p class="empty-state-text">Explore upcoming campus events to register for workshops, seminars, and competitions.</p>
+      <a href="{{ url_for('student_browse_events') }}" class="btn btn-primary">Browse Upcoming Events</a>
+    </div>
+  {% endif %}
+</section>
+{% endblock %}
