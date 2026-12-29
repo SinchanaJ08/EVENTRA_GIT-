@@ -14,7 +14,7 @@ import unittest
 from datetime import date, timedelta
 
 from app import create_app
-from database import get_db_connection, init_db
+from database import get_db_connection, get_db_path, init_db
 
 
 def extract_csrf(response_data: bytes) -> str:
@@ -143,6 +143,20 @@ class EventraTestCase(unittest.TestCase):
         health_resp = self.client.get("/health")
         self.assertEqual(health_resp.status_code, 200)
         self.assertEqual(health_resp.get_json(), {"status": "ok"})
+
+        prev_vercel = os.environ.get("VERCEL")
+        prev_db = os.environ.get("EVENTRA_DB_PATH")
+        try:
+            os.environ.pop("EVENTRA_DB_PATH", None)
+            os.environ["VERCEL"] = "1"
+            self.assertEqual(get_db_path(), "/tmp/eventra.db")
+        finally:
+            if prev_vercel is None:
+                os.environ.pop("VERCEL", None)
+            else:
+                os.environ["VERCEL"] = prev_vercel
+            if prev_db is not None:
+                os.environ["EVENTRA_DB_PATH"] = prev_db
 
         conn = get_db_connection(self.db_path)
         try:
