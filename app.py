@@ -1593,6 +1593,175 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             url_for("organizer_event_registrations", event_id=reg["event_id"])
         )
 
+    @app.route("/organizer/attendance", methods=["GET", "POST"])
+    @role_required("organizer")
+    def organizer_attendance():
+        raw_event_id = (
+            request.form.get("event_id")
+            if request.method == "POST"
+            else request.args.get("event_id", "")
+        ).strip()
+        selected_event_id = int(raw_event_id) if raw_event_id.isdigit() else None
+
+        if request.method == "POST":
+            if selected_event_id is None:
+                flash("Please select an event before saving attendance.", "danger")
+                return redirect(url_for("organizer_attendance"))
+
+            with transaction(app.config["DATABASE"]) as conn:
+                sync_past_events_status(conn)
+                event_row = conn.execute(
+                    "SELECT * FROM events WHERE id = ?;", (selected_event_id,)
+                ).fetchone()
+                if event_row is None:
+                    abort(404)
+
+                effective_status = compute_effective_event_status(
+                    event_row["event_date"], event_row["status"]
+                )
+                if effective_status == "Cancelled":
+                    flash("Attendance cannot be marked for a cancelled event.", "danger")
+                    return redirect(
+                        url_for("organizer_attendance", event_id=selected_event_id)
+                    )
+                if not has_event_started(
+                    event_row["event_date"], event_row["start_time"]
+                ):
+                    flash(
+                        "Attendance can only be marked after the event has started.",
+                        "danger",
+                    )
+                    return redirect(
+                        url_for("organizer_attendance", event_id=selected_event_id)
+                    )
+
+                registered_rows = conn.execute(
+                    """
+                    SELECT id FROM registrations
+                    WHERE event_id = ? AND status = 'Registered';
+                    """,
+                    (selected_event_id,),
+                ).fetchall()
+
+                if not registered_rows:
+                    flash(
+                        "No registered students found for this event.",
+                        "warning",
+                    )
+                    return redirect(
+                        url_for("organizer_attendance", event_id=selected_event_id)
+                    )
+
+                updates: list[tuple[int, str]] = []
+                for reg_row in registered_rows:
+                    reg_id = reg_row["id"]
+                    status_val = request.form.get(f"attendance_{reg_id}", "").strip()
+                    if status_val not in ("Present", "Absent"):
+                        flash(
+                            "Please mark every registered student as either Present or Absent before saving.",
+                            "danger",
+                        )
+                        return redirect(
+                            url_for("organizer_attendance", event_id=selected_event_id)
+                        )
+                    updates.append((reg_id, status_val))
+
+                present_count = 0
+                for reg_id, status_val in updates:
+                    if status_val == "Present":
+                        present_count += 1
+                    conn.execute(
+                        """
+                        INSERT INTO event_attendance (registration_id, status, marked_by, marked_at)
+                        VALUES (?, ?, ?, datetime('now', 'localtime'))
+                        ON CONFLICT(registration_id) DO UPDATE SET
+                            status = excluded.status,
+                            marked_by = excluded.marked_by,
+                            marked_at = excluded.marked_at;
+                        """,
+                        (reg_id, status_val, g.current_user["id"]),
+                    )
+
+            flash(
+                f"Attendance saved for '{event_row['title']}': {present_count} Present, "
+                f"{len(updates) - present_count} Absent.",
+                "success",
+            )
+            return redirect(
+                url_for("organizer_attendance", event_id=selected_event_id)
+            )
+
+        with transaction(app.config["DATABASE"]) as conn:
+            sync_past_events_status(conn)
+            events_rows = conn.execute(
+                """
+                SELECT e.id, e.title, e.category, e.event_date, e.start_time, e.venue, e.status,
+                       COALESCE(SUM(CASE WHEN r.status = 'Registered' THEN 1 ELSE 0 END), 0) AS registered_count
+                FROM events e
+                LEFT JOIN registrations r ON r.event_id = e.id
+                WHERE e.status != 'Cancelled'
+                GROUP BY e.id
+                ORDER BY e.event_date DESC, e.start_time ASC;
+                """
+            ).fetchall()
+
+            selected_event = None
+            attendees: list[dict[str, Any]] = []
+            if selected_event_id is not None:
+                ev_row = conn.execute(
+                    "SELECT * FROM events WHERE id = ?;", (selected_event_id,)
+                ).fetchone()
+                if ev_row is None:
+                    abort(404)
+                selected_event = dict(ev_row)
+                selected_event["status"] = compute_effective_event_status(
+                    selected_event["event_date"], selected_event["status"]
+                )
+                selected_event["has_started"] = has_event_started(
+                    selected_event["event_date"], selected_event["start_time"]
+                )
+
+                att_rows = conn.execute(
+                    """
+                    SELECT r.id AS registration_id, s.id AS student_id,
+                           s.full_name, s.roll_number, s.department, s.year,
+                           ea.status AS attendance_status, ea.marked_at,
+                           COALESCE(NULLIF(u.full_name, ''), u.username) AS marked_by_name
+                    FROM registrations r
+                    JOIN students s ON s.id = r.student_id
+                    LEFT JOIN event_attendance ea ON ea.registration_id = r.id
+                    LEFT JOIN users u ON u.id = ea.marked_by
+                    WHERE r.event_id = ? AND r.status = 'Registered'
+                    ORDER BY s.roll_number ASC, s.full_name ASC;
+                    """,
+                    (selected_event_id,),
+                ).fetchall()
+                attendees = [dict(row) for row in att_rows]
+
+        events_list = []
+        for row in events_rows:
+            item = dict(row)
+            item["status"] = compute_effective_event_status(
+                item["event_date"], item["status"]
+            )
+            item["has_started"] = has_event_started(
+                item["event_date"], item["start_time"]
+            )
+            events_list.append(item)
+
+        present_total = sum(1 for a in attendees if a["attendance_status"] == "Present")
+        absent_total = sum(1 for a in attendees if a["attendance_status"] == "Absent")
+
+        return render_template(
+            "attendance.html",
+            active_nav="attendance",
+            events=events_list,
+            selected_event=selected_event,
+            attendees=attendees,
+            present_total=present_total,
+            absent_total=absent_total,
+        )
+
     return app
 
 
