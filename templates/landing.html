@@ -74,12 +74,15 @@
 
           {% if not current_user and not setup_required %}
           <div class="hero-portal-quicklinks">
-            <span class="hero-portal-label">Separate Portal Access:</span>
+            <span class="hero-portal-label">Portals &amp; Account:</span>
             <a href="{{ url_for('student_login') }}" class="hero-portal-pill">
               <span class="pulse-dot"></span> Student Portal
             </a>
             <a href="{{ url_for('teacher_login') }}" class="hero-portal-pill">
               <span class="pulse-dot pulse-dot-violet"></span> Teacher Portal
+            </a>
+            <a href="{{ url_for('student_register') }}" class="hero-portal-pill">
+              <span>+ Create Account</span>
             </a>
           </div>
           {% endif %}
@@ -395,6 +398,9 @@
 
       <div class="actions-row" style="gap: 18px; font-size: 0.86rem;">
         <a href="{{ url_for('public_explore') }}">Explore</a>
+        {% if not current_user and not setup_required %}
+          <a href="{{ url_for('student_register') }}">Create Account</a>
+        {% endif %}
         <a href="{{ url_for('student_login') }}">Student Login</a>
         <a href="{{ url_for('teacher_login') }}">Teacher Login</a>
       </div>

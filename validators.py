@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from datetime import date, datetime
 
-USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,50}$")
+USERNAME_RE = re.compile(r"^[A-Za-z0-9_.@-]{3,80}$")
 ROLL_NUMBER_RE = re.compile(r"^[A-Za-z0-9/_-]{2,30}$")
 
 ALLOWED_ROLES = ("organizer", "student")
@@ -21,11 +21,11 @@ EVENT_CATEGORIES = ("Technical", "Cultural", "Sports", "Workshop", "Other")
 
 
 def validate_username(username: str) -> str | None:
-    """Validate username format and return an error message if invalid."""
+    """Validate username/login ID format and return an error message if invalid."""
     if not USERNAME_RE.match(username):
         return (
-            "Username must be 3–50 characters and contain only letters, "
-            "numbers, dots, underscores, or hyphens."
+            "Username or login ID must be 3–80 characters and contain only letters, "
+            "numbers, dots, underscores, hyphens, or @."
         )
     return None
 

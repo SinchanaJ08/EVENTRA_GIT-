@@ -895,6 +895,90 @@ class EventraTestCase(unittest.TestCase):
         self.assertEqual(t_logout.status_code, 302)
         self.assertIn("/teacher/login", t_logout.headers["Location"])
 
+    def test_08_create_account_and_email_style_admin_login(self) -> None:
+        # First organizer setup with email-style Admin ID
+        self._setup_organizer(
+            full_name="Sinchana J",
+            username="Sinchanaj@eventra.in",
+            password="AdminStrongPass1!",
+        )
+
+        # Login page exposes Create Student Account option (/register)
+        t_login_page = self.client.get("/teacher/login")
+        self.assertEqual(t_login_page.status_code, 200)
+        self.assertIn(b"/register", t_login_page.data)
+
+        # Public Student Account creation via /register and /student/register
+        self.assertEqual(self.client.get("/register").status_code, 200)
+        reg_page = self.client.get("/student/register")
+        self.assertEqual(reg_page.status_code, 200)
+        self.assertIn(b"Create Student Account", reg_page.data)
+        reg_csrf = extract_csrf(reg_page.data)
+
+        reg_post = self.client.post(
+            "/student/register",
+            data={
+                "csrf_token": reg_csrf,
+                "full_name": "Kavya Nair",
+                "roll_number": "EC26-014",
+                "department": "ECE",
+                "year": "2nd Year",
+                "username": "kavya@eventra.in",
+                "password": "StudentPass123",
+                "confirm_password": "StudentPass123",
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(reg_post.status_code, 200)
+        self.assertIn(b"Account created for Kavya Nair", reg_post.data)
+
+        # Newly registered student signs in on /student/login, blocked from /organizer/coordinators
+        stu = self.app.test_client()
+        s_csrf = extract_csrf(stu.get("/student/login").data)
+        s_login = stu.post(
+            "/student/login",
+            data={
+                "csrf_token": s_csrf,
+                "username": "kavya@eventra.in",
+                "password": "StudentPass123",
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(s_login.status_code, 200)
+        self.assertIn(b"Kavya Nair", s_login.data)
+        self.assertEqual(stu.get("/organizer/coordinators").status_code, 403)
+
+        # Admin signs in with email-style ID & creates a second coordinator
+        admin = self.app.test_client()
+        a_csrf = extract_csrf(admin.get("/teacher/login").data)
+        a_login = admin.post(
+            "/teacher/login",
+            data={
+                "csrf_token": a_csrf,
+                "username": "Sinchanaj@eventra.in",
+                "password": "AdminStrongPass1!",
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(a_login.status_code, 200)
+        self.assertIn(b"Welcome back, Sinchana J", a_login.data)
+
+        coord_page = admin.get("/organizer/coordinators")
+        self.assertEqual(coord_page.status_code, 200)
+        coord_post = admin.post(
+            "/organizer/coordinators",
+            data={
+                "csrf_token": extract_csrf(coord_page.data),
+                "full_name": "Prof. Harish Rao",
+                "username": "harish@eventra.in",
+                "password": "FacultyPass123",
+                "confirm_password": "FacultyPass123",
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(coord_post.status_code, 200)
+        self.assertIn(b"harish@eventra.in", coord_post.data)
+
 
 if __name__ == "__main__":
     unittest.main()

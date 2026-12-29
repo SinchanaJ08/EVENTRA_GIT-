@@ -181,7 +181,7 @@
 
         <div class="form-group">
           <label class="form-label" for="username">
-            {% if login_mode == 'student' %}Student Username{% elif login_mode == 'teacher' %}Teacher / Coordinator Username{% else %}Username{% endif %}
+            {% if login_mode == 'student' %}Student Username or Email ID{% elif login_mode == 'teacher' %}Teacher / Admin Login ID{% else %}Username or Login ID{% endif %}
           </label>
           <input
             type="text"
@@ -189,7 +189,7 @@
             name="username"
             class="form-control"
             value="{{ form_data.username }}"
-            placeholder="{{ 'e.g., student_username' if login_mode == 'student' else 'e.g., coordinator_admin' if login_mode == 'teacher' else 'Enter your username' }}"
+            placeholder="{{ 'e.g., riya@eventra.in or riya.cs' if login_mode == 'student' else 'e.g., admin@eventra.in or coordinator_admin' if login_mode == 'teacher' else 'Enter your username or login ID' }}"
             required
             autofocus
             autocomplete="username"
@@ -224,6 +224,14 @@
       </form>
 
       <div class="auth-portal-footer">
+        <a href="{{ url_for('student_register') }}" class="btn btn-light-purple btn-block" style="margin-bottom: 4px;">
+          Create Account (New Student Signup) &rarr;
+        </a>
+        {% if effective_mode == 'teacher' %}
+          <span style="font-size: 0.78rem; color: var(--text-muted);">
+            Additional Teacher/Admin logins are added by an Admin inside <strong>Coordinators</strong> after signing in.
+          </span>
+        {% endif %}
         {% if effective_mode == 'student' %}
           <span>Faculty or event organizer? <a href="{{ url_for('teacher_login') }}">Go to Teacher Login &rarr;</a></span>
         {% else %}
