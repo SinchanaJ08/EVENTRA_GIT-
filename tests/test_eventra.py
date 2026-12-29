@@ -1,0 +1,672 @@
+"""Comprehensive unit, security, concurrency, and workflow tests for Eventra."""
+
+from __future__ import annotations
+
+import csv
+import io
+import os
+import re
+import shutil
+import sqlite3
+import tempfile
+import threading
+import unittest
+from datetime import date, timedelta
+
+from app import create_app
+from database import get_db_connection, init_db
+
+
+def extract_csrf(response_data: bytes) -> str:
+    """Extract the hidden CSRF token from an HTML form response."""
+    match = re.search(
+        r'name="csrf_token"\s+value="([^"]+)"', response_data.decode("utf-8")
+    )
+    if not match:
+        raise AssertionError("Expected hidden csrf_token field in HTML response.")
+    return match.group(1)
+
+
+class EventraTestCase(unittest.TestCase):
+    """End-to-end verification suite covering all Eventra functional and security rules."""
+
+    def setUp(self) -> None:
+        self.tmp_dir = tempfile.mkdtemp(prefix="eventra_test_")
+        self.db_path = os.path.join(self.tmp_dir, "test_eventra.db")
+        self.app = create_app(
+            {
+                "DATABASE": self.db_path,
+                "TESTING": True,
+                "SECRET_KEY": "unit-test-secret-key",
+            }
+        )
+        self.client = self.app.test_client()
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp_dir, ignore_errors=True)
+
+    def _setup_organizer(
+        self,
+        full_name: str = "Dr. Ananya Menon",
+        username: str = "org_admin",
+        password: str = "OrganizerPass123",
+    ) -> None:
+        resp = self.client.get("/setup")
+        self.assertEqual(resp.status_code, 200)
+        csrf = extract_csrf(resp.data)
+        post = self.client.post(
+            "/setup",
+            data={
+                "csrf_token": csrf,
+                "full_name": full_name,
+                "username": username,
+                "password": password,
+                "confirm_password": password,
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(post.status_code, 200)
+        self.assertIn(b"Organizer account created successfully", post.data)
+
+    def _login(self, client, role: str, username: str, password: str):
+        resp = client.get("/login")
+        csrf = extract_csrf(resp.data)
+        return client.post(
+            "/login",
+            data={
+                "csrf_token": csrf,
+                "role": role,
+                "username": username,
+                "password": password,
+            },
+            follow_redirects=True,
+        )
+
+    def _add_student(
+        self,
+        client,
+        full_name: str,
+        roll_number: str,
+        department: str,
+        year: str,
+        username: str,
+        password: str = "StudentPass123",
+    ):
+        resp = client.get("/organizer/students/add")
+        csrf = extract_csrf(resp.data)
+        return client.post(
+            "/organizer/students/add",
+            data={
+                "csrf_token": csrf,
+                "full_name": full_name,
+                "roll_number": roll_number,
+                "department": department,
+                "year": year,
+                "username": username,
+                "password": password,
+                "confirm_password": password,
+            },
+            follow_redirects=True,
+        )
+
+    def _create_event(
+        self,
+        client,
+        title: str,
+        category: str,
+        venue: str,
+        event_date: str,
+        start_time: str,
+        deadline: str,
+        max_participants: str,
+        description: str = "Official college event managed through Eventra.",
+    ):
+        resp = client.get("/organizer/events/create")
+        csrf = extract_csrf(resp.data)
+        return client.post(
+            "/organizer/events/create",
+            data={
+                "csrf_token": csrf,
+                "title": title,
+                "description": description,
+                "category": category,
+                "venue": venue,
+                "event_date": event_date,
+                "start_time": start_time,
+                "registration_deadline": deadline,
+                "max_participants": max_participants,
+            },
+            follow_redirects=True,
+        )
+
+    def test_01_empty_database_and_foreign_keys_on_start(self) -> None:
+        conn = get_db_connection(self.db_path)
+        try:
+            fk_enabled = conn.execute("PRAGMA foreign_keys;").fetchone()[0]
+            self.assertEqual(fk_enabled, 1)
+            tables = {
+                row[0]
+                for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table';"
+                ).fetchall()
+            }
+            for table in (
+                "users",
+                "students",
+                "events",
+                "registrations",
+                "event_attendance",
+            ):
+                self.assertIn(table, tables)
+                count = conn.execute(f"SELECT COUNT(*) FROM {table};").fetchone()[0]
+                self.assertEqual(count, 0)
+        finally:
+            conn.close()
+
+    def test_02_setup_lockdown_password_hashing_and_auth_guards(self) -> None:
+        # Unauthenticated private routes must redirect
+        for path in (
+            "/organizer/dashboard",
+            "/organizer/students",
+            "/organizer/events",
+            "/organizer/registrations",
+            "/organizer/attendance",
+            "/organizer/reports",
+            "/student/dashboard",
+            "/student/events",
+            "/student/registrations",
+            "/student/certificates",
+        ):
+            r = self.client.get(path, follow_redirects=False)
+            self.assertEqual(r.status_code, 302, f"Expected redirect for {path}")
+
+        # Missing CSRF rejected
+        r_no_csrf = self.client.post(
+            "/setup",
+            data={
+                "full_name": "Org",
+                "username": "org1",
+                "password": "Password123",
+                "confirm_password": "Password123",
+            },
+        )
+        self.assertEqual(r_no_csrf.status_code, 403)
+
+        self._setup_organizer(password="MyStrongPass99")
+
+        # Password stored hashed, never plaintext
+        conn = get_db_connection(self.db_path)
+        user_row = conn.execute(
+            "SELECT password_hash FROM users WHERE username = 'org_admin';"
+        ).fetchone()
+        conn.close()
+        self.assertIsNotNone(user_row)
+        self.assertNotEqual(user_row["password_hash"], "MyStrongPass99")
+        self.assertTrue(
+            user_row["password_hash"].startswith(("scrypt:", "pbkdf2:"))
+        )
+
+        # Setup unavailable after organizer exists
+        self.assertEqual(self.client.get("/setup").status_code, 403)
+        csrf_login = extract_csrf(self.client.get("/login").data)
+        self.assertEqual(
+            self.client.post(
+                "/setup",
+                data={
+                    "csrf_token": csrf_login,
+                    "full_name": "Second Org",
+                    "username": "second_org",
+                    "password": "Password123",
+                    "confirm_password": "Password123",
+                },
+            ).status_code,
+            403,
+        )
+
+        # Wrong password & wrong role rejected
+        bad_pw = self._login(self.client, "organizer", "org_admin", "WrongPassword")
+        self.assertIn(b"Invalid username, password, or selected role", bad_pw.data)
+        bad_role = self._login(self.client, "student", "org_admin", "MyStrongPass99")
+        self.assertIn(b"Invalid username, password, or selected role", bad_role.data)
+
+        # Valid login + empty dashboard state
+        dash = self._login(self.client, "organizer", "org_admin", "MyStrongPass99")
+        self.assertIn(b"No events have been created yet.", dash.data)
+
+        # Logout clears session
+        logout_csrf = extract_csrf(dash.data)
+        self.client.post("/logout", data={"csrf_token": logout_csrf})
+        self.assertEqual(
+            self.client.get("/organizer/dashboard", follow_redirects=False).status_code,
+            302,
+        )
+
+    def test_03_student_crud_duplicates_search_and_safe_deletion(self) -> None:
+        self._setup_organizer()
+        self._login(self.client, "organizer", "org_admin", "OrganizerPass123")
+
+        r1 = self._add_student(
+            self.client,
+            "Arjun Krishnan",
+            "CS26-001",
+            "Computer Science",
+            "2nd Year",
+            "arjun.cs",
+        )
+        self.assertIn(b"Arjun Krishnan", r1.data)
+
+        # Reject duplicate username and roll number (case-insensitive)
+        dup = self._add_student(
+            self.client,
+            "Duplicate Student",
+            "cs26-001",
+            "IT",
+            "1st Year",
+            "ARJUN.CS",
+        )
+        self.assertIn(b"already taken", dup.data)
+        self.assertIn(b"already exists", dup.data)
+
+        self._add_student(
+            self.client,
+            "Meera Nair",
+            "EC26-012",
+            "Electronics",
+            "3rd Year",
+            "meera.ec",
+        )
+
+        # Search by name, roll number, department
+        self.assertIn(
+            b"Meera Nair", self.client.get("/organizer/students?q=Electronics").data
+        )
+        self.assertNotIn(
+            b"Arjun Krishnan",
+            self.client.get("/organizer/students?q=EC26-012").data,
+        )
+
+        # Edit student
+        edit_csrf = extract_csrf(self.client.get("/organizer/students/1/edit").data)
+        edited = self.client.post(
+            "/organizer/students/1/edit",
+            data={
+                "csrf_token": edit_csrf,
+                "full_name": "Arjun K Menon",
+                "roll_number": "CS26-001",
+                "department": "Computer Science",
+                "year": "3rd Year",
+                "username": "arjun.cs",
+                "password": "",
+                "confirm_password": "",
+            },
+            follow_redirects=True,
+        )
+        self.assertIn(b"Arjun K Menon", edited.data)
+
+        # Hard delete when no registrations exist
+        del_csrf = extract_csrf(edited.data)
+        deleted = self.client.post(
+            "/organizer/students/2/delete",
+            data={"csrf_token": del_csrf},
+            follow_redirects=True,
+        )
+        self.assertIn(b"permanently deleted", deleted.data)
+
+        # Student login works and organizer endpoints are 403 for students
+        student_client = self.app.test_client()
+        s_dash = self._login(student_client, "student", "arjun.cs", "StudentPass123")
+        self.assertIn(b"Arjun K Menon", s_dash.data)
+        self.assertEqual(student_client.get("/organizer/students").status_code, 403)
+        self.assertEqual(student_client.get("/organizer/events").status_code, 403)
+
+    def test_04_events_registration_concurrency_attendance_certificates_reports(self) -> None:
+        self._setup_organizer(full_name="Prof. Rajesh Iyer")
+        self._login(self.client, "organizer", "org_admin", "OrganizerPass123")
+
+        self._add_student(
+            self.client, "Divya Sharma", "CS101", "CSE", "3rd Year", "divya.s"
+        )
+        self._add_student(
+            self.client, "Karthik Raj", "CS102", "CSE", "3rd Year", "karthik.r"
+        )
+        self._add_student(
+            self.client, "Sneha Patel", "ME101", "Mechanical", "2nd Year", "sneha.p"
+        )
+
+        today = date.today().isoformat()
+        yesterday = (date.today() - timedelta(days=1)).isoformat()
+        next_week = (date.today() + timedelta(days=7)).isoformat()
+
+        # Invalid event inputs rejected
+        bad_event = self._create_event(
+            self.client,
+            "Invalid Past Event",
+            "Technical",
+            "Lab 1",
+            yesterday,
+            "10:00",
+            next_week,
+            "0",
+        )
+        self.assertIn(b"cannot be in the past", bad_event.data)
+        self.assertIn(b"on or before the event date", bad_event.data)
+        self.assertIn(b"positive integer", bad_event.data)
+
+        # Event 1: Today started event with 2 seats (Divya & Karthik race for last seat after Sneha takes 1)
+        self._create_event(
+            self.client,
+            "Systems Design Symposium",
+            "Technical",
+            "Main Seminar Hall",
+            today,
+            "00:01",
+            today,
+            "2",
+        )
+        # Duplicate slot rejected
+        dup_ev = self._create_event(
+            self.client,
+            "systems design symposium",
+            "Technical",
+            "main seminar hall",
+            today,
+            "11:00",
+            today,
+            "30",
+        )
+        self.assertIn(b"same title, date, and venue already exists", dup_ev.data)
+
+        # Event 2: Cancelled event
+        self._create_event(
+            self.client,
+            "Cancelled Cultural Eve",
+            "Cultural",
+            "Auditorium",
+            next_week,
+            "16:00",
+            next_week,
+            "100",
+        )
+        c_events = extract_csrf(self.client.get("/organizer/events").data)
+        self.client.post("/organizer/events/2/cancel", data={"csrf_token": c_events})
+
+        # Event 3: Future workshop for filter tests (deletable since 0 regs)
+        self._create_event(
+            self.client,
+            "Future Robotics Lab",
+            "Workshop",
+            "Robotics Bay",
+            next_week,
+            "10:00",
+            next_week,
+            "25",
+        )
+
+        # Organizer cannot call student registration route
+        self.assertEqual(
+            self.client.post(
+                "/student/events/1/register", data={"csrf_token": c_events}
+            ).status_code,
+            403,
+        )
+
+        # Student clients
+        c_divya = self.app.test_client()
+        c_karthik = self.app.test_client()
+        c_sneha = self.app.test_client()
+        self._login(c_divya, "student", "divya.s", "StudentPass123")
+        self._login(c_karthik, "student", "karthik.r", "StudentPass123")
+        self._login(c_sneha, "student", "sneha.p", "StudentPass123")
+
+        # Divya takes seat 1 of 2
+        csrf_d = extract_csrf(c_divya.get("/student/events/1").data)
+        r_divya = c_divya.post(
+            "/student/events/1/register",
+            data={"csrf_token": csrf_d},
+            follow_redirects=True,
+        )
+        self.assertIn(b"Successfully registered", r_divya.data)
+
+        # Duplicate registration blocked
+        r_dup_reg = c_divya.post(
+            "/student/events/1/register",
+            data={"csrf_token": csrf_d},
+            follow_redirects=True,
+        )
+        self.assertIn(b"already registered", r_dup_reg.data)
+
+        # Concurrent race between Karthik and Sneha for the 1 remaining seat
+        csrf_k = extract_csrf(c_karthik.get("/student/events").data)
+        csrf_s = extract_csrf(c_sneha.get("/student/events").data)
+        barrier = threading.Barrier(2)
+        results: list[bytes] = []
+
+        def attempt_register(test_client, token):
+            barrier.wait()
+            resp = test_client.post(
+                "/student/events/1/register",
+                data={"csrf_token": token},
+                follow_redirects=True,
+            )
+            results.append(resp.data)
+
+        t1 = threading.Thread(target=attempt_register, args=(c_karthik, csrf_k))
+        t2 = threading.Thread(target=attempt_register, args=(c_sneha, csrf_s))
+        t1.start()
+        t2.start()
+        t1.join()
+        t2.join()
+
+        successes = sum(1 for body in results if b"Successfully registered" in body)
+        full_blocks = sum(1 for body in results if b"seats for this event are currently full" in body)
+        self.assertEqual(successes, 1)
+        self.assertEqual(full_blocks, 1)
+
+        # Cancelled event registration blocked
+        r_cancelled = c_divya.post(
+            "/student/events/2/register",
+            data={"csrf_token": csrf_d},
+            follow_redirects=True,
+        )
+        self.assertIn(b"cancelled", r_cancelled.data)
+
+        # Delete event with registrations is blocked; delete event 3 with 0 registrations succeeds
+        c_ev = extract_csrf(self.client.get("/organizer/events").data)
+        del_blocked = self.client.post(
+            "/organizer/events/1/delete",
+            data={"csrf_token": c_ev},
+            follow_redirects=True,
+        )
+        self.assertIn(b"Cannot delete", del_blocked.data)
+        del_ok = self.client.post(
+            "/organizer/events/3/delete",
+            data={"csrf_token": c_ev},
+            follow_redirects=True,
+        )
+        self.assertIn(b"deleted successfully", del_ok.data)
+
+        # Determine which student got the 2nd seat on Event 1 and test cancellation + re-seat
+        conn = get_db_connection(self.db_path)
+        regs = conn.execute(
+            "SELECT r.id, u.username FROM registrations r JOIN students s ON s.id = r.student_id JOIN users u ON u.id = s.user_id WHERE r.event_id = 1 AND r.status = 'Registered' ORDER BY r.id;"
+        ).fetchall()
+        conn.close()
+        self.assertEqual(len(regs), 2)
+        second_reg_id = regs[1]["id"]
+        second_username = regs[1]["username"]
+        winner_client = c_karthik if second_username == "karthik.r" else c_sneha
+        loser_client = c_sneha if second_username == "karthik.r" else c_karthik
+        winner_csrf = csrf_k if winner_client is c_karthik else csrf_s
+        loser_csrf = csrf_s if loser_client is c_sneha else csrf_k
+
+        # Loser cannot cancel winner's registration (403)
+        self.assertEqual(
+            loser_client.post(
+                f"/student/registrations/{second_reg_id}/cancel",
+                data={"csrf_token": loser_csrf},
+            ).status_code,
+            403,
+        )
+
+        # Winner cancels before deadline -> loser takes the freed seat
+        c_cancel = winner_client.post(
+            f"/student/registrations/{second_reg_id}/cancel",
+            data={"csrf_token": winner_csrf},
+            follow_redirects=True,
+        )
+        self.assertIn(b"has been cancelled", c_cancel.data)
+
+        r_loser_takes = loser_client.post(
+            "/student/events/1/register",
+            data={"csrf_token": loser_csrf},
+            follow_redirects=True,
+        )
+        self.assertIn(b"Successfully registered", r_loser_takes.data)
+
+        # Cross-event registration search on organizer hub
+        hub_search = self.client.get("/organizer/registrations?q=Divya")
+        self.assertIn(b"Systems Design Symposium", hub_search.data)
+
+        # Attendance marking & editing (Divya=Present, second active student=Absent)
+        conn = get_db_connection(self.db_path)
+        active_regs = conn.execute(
+            "SELECT r.id, u.username FROM registrations r JOIN students s ON s.id = r.student_id JOIN users u ON u.id = s.user_id WHERE r.event_id = 1 AND r.status = 'Registered';"
+        ).fetchall()
+        conn.close()
+        self.assertEqual(len(active_regs), 2)
+
+        divya_reg_id = next(r["id"] for r in active_regs if r["username"] == "divya.s")
+        other_reg_id = next(r["id"] for r in active_regs if r["username"] != "divya.s")
+
+        att_csrf = extract_csrf(self.client.get("/organizer/attendance?event_id=1").data)
+        att_save = self.client.post(
+            "/organizer/attendance",
+            data={
+                "csrf_token": att_csrf,
+                "event_id": "1",
+                f"attendance_{divya_reg_id}": "Absent",
+                f"attendance_{other_reg_id}": "Present",
+            },
+            follow_redirects=True,
+        )
+        self.assertIn(b"1 Present, 1 Absent", att_save.data)
+
+        # Edit attendance -> Divya becomes Present, other becomes Absent
+        att_edit_csrf = extract_csrf(att_save.data)
+        att_edit = self.client.post(
+            "/organizer/attendance",
+            data={
+                "csrf_token": att_edit_csrf,
+                "event_id": "1",
+                f"attendance_{divya_reg_id}": "Present",
+                f"attendance_{other_reg_id}": "Absent",
+            },
+            follow_redirects=True,
+        )
+        self.assertIn(b"1 Present, 1 Absent", att_edit.data)
+
+        # Removing a registration with attendance recorded is blocked
+        rem_csrf = extract_csrf(
+            self.client.get("/organizer/events/1/registrations").data
+        )
+        rem_blocked = self.client.post(
+            f"/organizer/registrations/{divya_reg_id}/remove",
+            data={"csrf_token": rem_csrf},
+            follow_redirects=True,
+        )
+        self.assertIn(b"attendance has already been recorded", rem_blocked.data)
+
+        # Certificate unavailable before Completed
+        self.assertEqual(
+            c_divya.get(f"/student/certificates/{divya_reg_id}").status_code, 403
+        )
+
+        # Mark Event 1 Completed
+        comp_csrf = extract_csrf(self.client.get("/organizer/events").data)
+        self.client.post(
+            "/organizer/events/1/complete", data={"csrf_token": comp_csrf}
+        )
+
+        # Present student Divya gets certificate (without sidebar), Absent student gets 403
+        cert_resp = c_divya.get(f"/student/certificates/{divya_reg_id}")
+        self.assertEqual(cert_resp.status_code, 200)
+        self.assertIn(b"Divya Sharma", cert_resp.data)
+        self.assertIn(b"CS101", cert_resp.data)
+        self.assertIn(b"Systems Design Symposium", cert_resp.data)
+        self.assertIn(b"Prof. Rajesh Iyer", cert_resp.data)
+        self.assertNotIn(b"appSidebar", cert_resp.data)
+
+        self.assertEqual(
+            loser_client.get(f"/student/certificates/{other_reg_id}").status_code, 403
+        )
+        self.assertEqual(
+            loser_client.get(f"/student/certificates/{divya_reg_id}").status_code, 403
+        )
+
+        # Safe deletion of student with history preserves historical records & reports
+        del_st_csrf = extract_csrf(self.client.get("/organizer/students").data)
+        self.client.post(
+            "/organizer/students/1/delete",
+            data={"csrf_token": del_st_csrf},
+            follow_redirects=True,
+        )
+        # Divya's active session is terminated on next request
+        self.assertEqual(
+            c_divya.get("/student/dashboard", follow_redirects=False).status_code, 302
+        )
+
+        # Reports & CSV still retain Divya's historical attendance & registration
+        csv_resp = self.client.get("/organizer/reports/export?department=CSE")
+        self.assertEqual(csv_resp.status_code, 200)
+        csv_rows = list(csv.DictReader(io.StringIO(csv_resp.data.decode("utf-8"))))
+        divya_csv = [r for r in csv_rows if r["Roll Number"] == "CS101"]
+        self.assertEqual(len(divya_csv), 1)
+        self.assertEqual(divya_csv[0]["Registration Status"], "Registered")
+        self.assertEqual(divya_csv[0]["Attendance Status"], "Present")
+
+    def test_05_non_destructive_schema_migration(self) -> None:
+        # Simulate an older DB containing existing data and verify init_db preserves it
+        legacy_db = os.path.join(self.tmp_dir, "legacy.db")
+        conn = sqlite3.connect(legacy_db)
+        conn.execute(
+            """
+            CREATE TABLE users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL
+            );
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE students (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL UNIQUE,
+                full_name TEXT NOT NULL,
+                roll_number TEXT NOT NULL UNIQUE,
+                department TEXT NOT NULL,
+                year TEXT NOT NULL
+            );
+            """
+        )
+        conn.execute(
+            "INSERT INTO users (username, password_hash, role) VALUES ('legacy_org', 'hash', 'organizer');"
+        )
+        conn.commit()
+        conn.close()
+
+        init_db(legacy_db)
+
+        check = get_db_connection(legacy_db)
+        row = check.execute(
+            "SELECT username, full_name, is_active FROM users WHERE username = 'legacy_org';"
+        ).fetchone()
+        check.close()
+        self.assertIsNotNone(row)
+        self.assertEqual(row["username"], "legacy_org")
+        self.assertEqual(row["is_active"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
