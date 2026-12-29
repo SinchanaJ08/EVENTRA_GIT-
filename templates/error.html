@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+
+{% block title %}{{ error_title }} | Eventra{% endblock %}
+
+{% block layout %}
+<div class="auth-wrapper">
+  <div class="auth-card" style="text-align: center;">
+    <div class="auth-brand">
+      <div class="brand-logo-row">
+        <span class="brand-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="4" width="18" height="18" rx="3"></rect>
+            <line x1="16" y1="2" x2="16" y2="6"></line>
+            <line x1="8" y1="2" x2="8" y2="6"></line>
+            <line x1="3" y1="10" x2="21" y2="10"></line>
+          </svg>
+        </span>
+        <span class="brand-name">Eventra</span>
+      </div>
+      <p class="brand-tagline">Events made effortless.</p>
+    </div>
+
+    <span class="badge badge-danger" style="margin-bottom: 12px;">HTTP {{ status_code }}</span>
+    <h2 class="auth-heading">{{ error_title }}</h2>
+    <p class="auth-subheading">{{ error_message }}</p>
+
+    <div class="actions-row" style="justify-content: center; margin-top: 18px;">
+      {% if current_user and current_user.role == 'organizer' %}
+        <a href="{{ url_for('organizer_dashboard') }}" class="btn btn-primary">Return to Dashboard</a>
+      {% elif current_user and current_user.role == 'student' and has_endpoint('student_dashboard') %}
+        <a href="{{ url_for('student_dashboard') }}" class="btn btn-primary">Return to Dashboard</a>
+      {% else %}
+        <a href="{{ url_for('login') }}" class="btn btn-primary">Go to Login</a>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}
