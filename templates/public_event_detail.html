@@ -18,7 +18,7 @@
       </a>
       <div class="actions-row">
         <a href="{{ url_for('public_explore') }}" class="btn btn-sm btn-secondary">Back to Explore</a>
-        <a href="{{ url_for('login', role='student') }}" class="btn btn-sm btn-primary">Sign In to Book</a>
+        <a href="{{ url_for('student_login') }}" class="btn btn-sm btn-primary">Student Sign In</a>
       </div>
     </div>
   </header>
@@ -106,7 +106,7 @@
         {% elif current_user and current_user.role == 'organizer' %}
           <a href="{{ url_for('organizer_event_registrations', event_id=event.id) }}" class="btn btn-primary btn-block">Manage Event Registrations</a>
         {% else %}
-          <a href="{{ url_for('login', role='student') }}" class="btn btn-primary btn-block btn-lg">Sign In as Student to Book Seat</a>
+          <a href="{{ url_for('student_login') }}" class="btn btn-primary btn-block btn-lg">Sign In as Student to Book Seat</a>
         {% endif %}
       </aside>
     </div>

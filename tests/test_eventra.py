@@ -773,6 +773,126 @@ class EventraTestCase(unittest.TestCase):
         self.assertIn(b"EVENTRA-REG-1-CS501-EV1", my_regs.data)
         self.assertIn(b"data-open-pass", my_regs.data)
 
+    def test_07_separate_student_and_teacher_login_portals(self) -> None:
+        self._setup_organizer(full_name="Dr. Kiran Deshmukh", username="prof_kiran")
+        teacher_client = self.app.test_client()
+
+        # Role-specific unauthenticated redirects
+        r_stu = teacher_client.get("/student/dashboard", follow_redirects=False)
+        self.assertEqual(r_stu.status_code, 302)
+        self.assertIn("/student/login", r_stu.headers["Location"])
+
+        r_org = teacher_client.get("/organizer/dashboard", follow_redirects=False)
+        self.assertEqual(r_org.status_code, 302)
+        self.assertIn("/teacher/login", r_org.headers["Location"])
+
+        # /organizer/login redirects to /teacher/login
+        r_alias = teacher_client.get("/organizer/login", follow_redirects=False)
+        self.assertEqual(r_alias.status_code, 302)
+        self.assertIn("/teacher/login", r_alias.headers["Location"])
+
+        # Landing page exposes Student Login, Teacher Login, and scroll progress bar
+        landing = teacher_client.get("/")
+        self.assertEqual(landing.status_code, 200)
+        self.assertIn(b"/student/login", landing.data)
+        self.assertIn(b"/teacher/login", landing.data)
+        self.assertIn(b"scrollProgressBar", landing.data)
+
+        # Dedicated Teacher Login blocks tampered role='student' and signs in teacher
+        t_page = teacher_client.get("/teacher/login")
+        self.assertEqual(t_page.status_code, 200)
+        self.assertIn(b"Teacher &amp; Organizer Login", t_page.data)
+        t_csrf = extract_csrf(t_page.data)
+
+        # Authenticate teacher on /teacher/login cleanly to add a student
+        t_login = teacher_client.post(
+            "/teacher/login",
+            data={
+                "csrf_token": t_csrf,
+                "role": "student",  # Ignored: portal enforces organizer
+                "username": "prof_kiran",
+                "password": "OrganizerPass123",
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(t_login.status_code, 200)
+        self.assertIn(b"Organizer Dashboard", t_login.data)
+
+        self._add_student(
+            teacher_client,
+            "Diya Kulkarni",
+            "CS26-099",
+            "CSE",
+            "2nd Year",
+            "diya.k",
+            password="StudentPass123",
+        )
+
+        # Teacher cannot log in via Student Portal even with tampered role
+        stu_client = self.app.test_client()
+        s_page = stu_client.get("/student/login")
+        self.assertEqual(s_page.status_code, 200)
+        self.assertIn(b"Student Portal Login", s_page.data)
+        s_csrf = extract_csrf(s_page.data)
+
+        wrong_portal = stu_client.post(
+            "/student/login",
+            data={
+                "csrf_token": s_csrf,
+                "role": "organizer",
+                "username": "prof_kiran",
+                "password": "OrganizerPass123",
+            },
+            follow_redirects=True,
+        )
+        self.assertIn(b"Invalid username, password, or selected role", wrong_portal.data)
+
+        # Student cannot log in via Teacher Portal even with tampered role
+        t2_client = self.app.test_client()
+        t2_csrf = extract_csrf(t2_client.get("/teacher/login").data)
+        wrong_teacher = t2_client.post(
+            "/teacher/login",
+            data={
+                "csrf_token": t2_csrf,
+                "role": "student",
+                "username": "diya.k",
+                "password": "StudentPass123",
+            },
+            follow_redirects=True,
+        )
+        self.assertIn(b"Invalid username, password, or selected role", wrong_teacher.data)
+
+        # Student logs in on /student/login and logs out back to /student/login
+        s_ok = stu_client.post(
+            "/student/login",
+            data={
+                "csrf_token": extract_csrf(stu_client.get("/student/login").data),
+                "username": "diya.k",
+                "password": "StudentPass123",
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(s_ok.status_code, 200)
+        self.assertIn(b"Diya Kulkarni", s_ok.data)
+
+        s_logout = stu_client.post(
+            "/logout",
+            data={"csrf_token": extract_csrf(s_ok.data)},
+            follow_redirects=False,
+        )
+        self.assertEqual(s_logout.status_code, 302)
+        self.assertIn("/student/login", s_logout.headers["Location"])
+
+        # Teacher logs out back to /teacher/login
+        t_dash = teacher_client.get("/organizer/dashboard")
+        t_logout = teacher_client.post(
+            "/logout",
+            data={"csrf_token": extract_csrf(t_dash.data)},
+            follow_redirects=False,
+        )
+        self.assertEqual(t_logout.status_code, 302)
+        self.assertIn("/teacher/login", t_logout.headers["Location"])
+
 
 if __name__ == "__main__":
     unittest.main()

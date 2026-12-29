@@ -27,7 +27,8 @@
       {% elif current_user and current_user.role == 'student' and has_endpoint('student_dashboard') %}
         <a href="{{ url_for('student_dashboard') }}" class="btn btn-primary">Return to Dashboard</a>
       {% else %}
-        <a href="{{ url_for('login') }}" class="btn btn-primary">Go to Login</a>
+        <a href="{{ url_for('student_login') }}" class="btn btn-primary">Student Login</a>
+        <a href="{{ url_for('teacher_login') }}" class="btn btn-secondary">Teacher Login</a>
       {% endif %}
       <a href="{{ url_for('index') }}" class="btn btn-secondary">Home</a>
     </div>

@@ -35,8 +35,8 @@
             Open {{ current_user.role|capitalize }} Portal
           </a>
         {% else %}
-          <a href="{{ url_for('login', role='student') }}" class="btn btn-secondary btn-sm">Sign In</a>
-          <a href="{{ url_for('login', role='organizer') }}" class="btn btn-primary btn-sm">Organizer Portal</a>
+          <a href="{{ url_for('student_login') }}" class="btn btn-secondary btn-sm">Student Login</a>
+          <a href="{{ url_for('teacher_login') }}" class="btn btn-primary btn-sm">Teacher Login</a>
         {% endif %}
       </div>
     </div>
@@ -68,9 +68,21 @@
             {% elif current_user and current_user.role == 'organizer' %}
               <a href="{{ url_for('organizer_dashboard') }}" class="btn btn-secondary btn-lg">Start Organizing</a>
             {% else %}
-              <a href="{{ url_for('login', role='organizer') }}" class="btn btn-secondary btn-lg">Start Organizing</a>
+              <a href="{{ url_for('teacher_login') }}" class="btn btn-secondary btn-lg">Start Organizing</a>
             {% endif %}
           </div>
+
+          {% if not current_user and not setup_required %}
+          <div class="hero-portal-quicklinks">
+            <span class="hero-portal-label">Separate Portal Access:</span>
+            <a href="{{ url_for('student_login') }}" class="hero-portal-pill">
+              <span class="pulse-dot"></span> Student Portal
+            </a>
+            <a href="{{ url_for('teacher_login') }}" class="hero-portal-pill">
+              <span class="pulse-dot pulse-dot-violet"></span> Teacher Portal
+            </a>
+          </div>
+          {% endif %}
 
           {% if setup_required %}
             <div class="alert alert-info" style="max-width: 520px;">
@@ -135,7 +147,7 @@
                       <p style="font-size: 0.88rem; color: var(--text-secondary); margin-bottom: 14px;">
                         No upcoming events have been published yet. Events created by college organizers appear here automatically.
                       </p>
-                      <a href="{{ url_for('setup') if setup_required else url_for('organizer_create_event') if current_user and current_user.role == 'organizer' else url_for('login', role='organizer') }}" class="btn btn-sm btn-primary">
+                      <a href="{{ url_for('setup') if setup_required else url_for('organizer_create_event') if current_user and current_user.role == 'organizer' else url_for('teacher_login') }}" class="btn btn-sm btn-primary">
                         Launch First Event
                       </a>
                     </div>
@@ -295,7 +307,7 @@
           <div class="empty-state" data-reveal>
             <div class="empty-state-title">No upcoming events have been published yet.</div>
             <p class="empty-state-text">Once organizers create events, trending schedules appear here automatically with live seat availability.</p>
-            <a href="{{ url_for('setup') if setup_required else url_for('login', role='organizer') }}" class="btn btn-primary">Sign In as Organizer</a>
+            <a href="{{ url_for('setup') if setup_required else url_for('teacher_login') }}" class="btn btn-primary">Teacher / Organizer Login</a>
           </div>
         {% endif %}
       </div>
@@ -357,8 +369,11 @@
           </p>
           <div class="actions-row" style="justify-content: center; gap: 14px;">
             <a href="{{ url_for('public_explore') }}" class="btn btn-primary btn-lg">Explore Events</a>
-            <a href="{{ url_for('setup') if setup_required else url_for('login', role='organizer') }}" class="btn btn-secondary btn-lg">
-              {{ 'Run Initial Setup' if setup_required else 'Organizer Sign In' }}
+            {% if not current_user and not setup_required %}
+              <a href="{{ url_for('student_login') }}" class="btn btn-secondary btn-lg">Student Login</a>
+            {% endif %}
+            <a href="{{ url_for('setup') if setup_required else url_for('organizer_dashboard') if current_user and current_user.role == 'organizer' else url_for('teacher_login') }}" class="btn btn-secondary btn-lg">
+              {{ 'Run Initial Setup' if setup_required else 'Teacher Login' }}
             </a>
           </div>
         </div>
@@ -380,8 +395,8 @@
 
       <div class="actions-row" style="gap: 18px; font-size: 0.86rem;">
         <a href="{{ url_for('public_explore') }}">Explore</a>
-        <a href="{{ url_for('login', role='student') }}">Student Login</a>
-        <a href="{{ url_for('login', role='organizer') }}">Organizer Login</a>
+        <a href="{{ url_for('student_login') }}">Student Login</a>
+        <a href="{{ url_for('teacher_login') }}">Teacher Login</a>
       </div>
     </div>
   </footer>
