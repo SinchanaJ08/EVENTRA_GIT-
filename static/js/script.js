@@ -14,8 +14,12 @@
     initConfirmModal();
     initPassModal();
     initRevealAnimations();
+    initScrollProgress();
     initCounters();
     initCardTilt();
+    initCardSpotlights();
+    initButtonRipples();
+    initLoginPortalEffects();
     initParallaxOrbs();
     initViewToggle();
     initAttendanceHelpers();
@@ -285,6 +289,19 @@
       return;
     }
 
+    // Apply subtle automatic stagger for sibling grid children lacking explicit delays
+    document
+      .querySelectorAll(".stats-grid, .category-grid, .bento-grid, .events-grid")
+      .forEach(function (container) {
+        var idx = 0;
+        container.querySelectorAll(":scope > [data-reveal]").forEach(function (child) {
+          if (!child.hasAttribute("data-reveal-delay")) {
+            child.setAttribute("data-reveal-delay", String(Math.min(idx * 65, 320)));
+          }
+          idx++;
+        });
+      });
+
     var obs = new IntersectionObserver(
       function (entries) {
         entries.forEach(function (entry) {
@@ -298,11 +315,116 @@
           }
         });
       },
-      { threshold: 0.08, rootMargin: "0px 0px -24px 0px" }
+      { threshold: 0.06, rootMargin: "0px 0px -16px 0px" }
     );
 
     nodes.forEach(function (el) {
       obs.observe(el);
+    });
+  }
+
+  function initScrollProgress() {
+    var bar = document.getElementById("scrollProgressBar");
+    if (!bar || prefersReducedMotion) return;
+    var ticking = false;
+    function updateBar() {
+      var doc = document.documentElement;
+      var maxScroll = Math.max(0, doc.scrollHeight - window.innerHeight);
+      var ratio = maxScroll > 0 ? Math.min(1, Math.max(0, (window.scrollY || 0) / maxScroll)) : 0;
+      bar.style.setProperty("--scroll-progress", ratio.toFixed(4));
+      ticking = false;
+    }
+    window.addEventListener(
+      "scroll",
+      function () {
+        if (ticking) return;
+        ticking = true;
+        window.requestAnimationFrame(updateBar);
+      },
+      { passive: true }
+    );
+    updateBar();
+  }
+
+  function initCardSpotlights() {
+    if (
+      prefersReducedMotion ||
+      (window.matchMedia && window.matchMedia("(pointer: coarse)").matches)
+    ) {
+      return;
+    }
+    document
+      .querySelectorAll(".stat-card, .bento-card, .event-card, .auth-portal-card")
+      .forEach(function (card) {
+        card.addEventListener("mousemove", function (e) {
+          var rect = card.getBoundingClientRect();
+          if (!rect.width || !rect.height) return;
+          card.style.setProperty("--mx", (e.clientX - rect.left).toFixed(1) + "px");
+          card.style.setProperty("--my", (e.clientY - rect.top).toFixed(1) + "px");
+        });
+      });
+  }
+
+  function initButtonRipples() {
+    if (prefersReducedMotion) return;
+    document.addEventListener("pointerdown", function (e) {
+      if (e.button && e.button !== 0) return;
+      var target = e.target.closest(".btn, .portal-switch-tab, .hero-portal-pill");
+      if (!target || target.disabled) return;
+      var rect = target.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      var wave = document.createElement("span");
+      wave.className = "ripple-wave";
+      wave.style.left = (e.clientX - rect.left).toFixed(1) + "px";
+      wave.style.top = (e.clientY - rect.top).toFixed(1) + "px";
+      target.appendChild(wave);
+      window.setTimeout(function () {
+        wave.remove();
+      }, 650);
+    });
+  }
+
+  function initLoginPortalEffects() {
+    var radios = document.querySelectorAll('.auth-portal-card input[type="radio"][name="role"]');
+    if (!radios.length) return;
+    var showcase = document.querySelector(".auth-showcase");
+    var badge = document.querySelector("[data-portal-badge]");
+    var titleEl = document.querySelector("[data-portal-title]");
+    var copyEl = document.querySelector("[data-portal-copy]");
+    var submitBtn = document.querySelector('.auth-portal-card button[type="submit"]');
+
+    radios.forEach(function (radio) {
+      radio.addEventListener("change", function () {
+        if (!radio.checked) return;
+        var isStudent = radio.value === "student";
+        if (showcase) {
+          showcase.classList.toggle("auth-showcase-student", isStudent);
+          showcase.classList.toggle("auth-showcase-teacher", !isStudent);
+        }
+        if (badge) {
+          badge.classList.toggle("portal-chip-student", isStudent);
+          badge.classList.toggle("portal-chip-teacher", !isStudent);
+          var span = badge.querySelector("span:last-child");
+          if (span) {
+            span.textContent = isStudent ? "Student Portal" : "Teacher & Organizer Portal";
+          }
+        }
+        if (titleEl) {
+          titleEl.textContent = isStudent
+            ? "Your Campus Events & Pass Wallet"
+            : "Faculty & Coordinator Command Center";
+        }
+        if (copyEl) {
+          copyEl.textContent = isStudent
+            ? "Discover live symposiums, cultural fests, and workshops, reserve your seat atomically, view your QR pass, and download verified A4 certificates."
+            : "Create campus events, manage student accounts, track real-time registration capacity, verify attendance rosters, and export sanitized CSV reports.";
+        }
+        if (submitBtn) {
+          submitBtn.textContent = isStudent
+            ? "Login to Student Portal"
+            : "Login to Teacher Portal";
+        }
+      });
     });
   }
 
