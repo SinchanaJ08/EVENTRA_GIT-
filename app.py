@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import csv
 import hmac
+import io
 import os
 import secrets
 import sqlite3
@@ -12,6 +14,7 @@ from typing import Any, Callable
 
 from flask import (
     Flask,
+    Response,
     abort,
     flash,
     g,
@@ -37,6 +40,7 @@ from validators import (
     ALLOWED_ROLES,
     ALLOWED_YEARS,
     EVENT_CATEGORIES,
+    parse_iso_date,
     validate_event_fields,
     validate_password,
     validate_student_fields,
@@ -94,6 +98,60 @@ def _get_student_for_user(conn: sqlite3.Connection, user_id: int) -> sqlite3.Row
         """,
         (user_id,),
     ).fetchone()
+
+
+def _sanitize_csv_cell(value: Any) -> str:
+    """Neutralize spreadsheet formula prefixes while keeping normal text untouched."""
+    text = "" if value is None else str(value)
+    if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return f"'{text}"
+    return text
+
+
+def _extract_report_filters(args: Any) -> dict[str, str]:
+    """Normalize and validate report filter query parameters."""
+    raw_event_id = args.get("event_id", "").strip()
+    event_id = raw_event_id if raw_event_id.isdigit() else ""
+    category = args.get("category", "").strip()
+    if category not in EVENT_CATEGORIES:
+        category = ""
+    department = args.get("department", "").strip()
+    date_from = args.get("date_from", "").strip()
+    if date_from and parse_iso_date(date_from) is None:
+        date_from = ""
+    date_to = args.get("date_to", "").strip()
+    if date_to and parse_iso_date(date_to) is None:
+        date_to = ""
+    return {
+        "event_id": event_id,
+        "category": category,
+        "department": department,
+        "date_from": date_from,
+        "date_to": date_to,
+    }
+
+
+def _build_report_where(filters: dict[str, str]) -> tuple[str, list[Any]]:
+    """Build parameterized WHERE clauses shared by report tables and CSV export."""
+    clauses: list[str] = []
+    params: list[Any] = []
+    if filters["event_id"]:
+        clauses.append("e.id = ?")
+        params.append(int(filters["event_id"]))
+    if filters["category"]:
+        clauses.append("e.category = ?")
+        params.append(filters["category"])
+    if filters["department"]:
+        clauses.append("s.department = ?")
+        params.append(filters["department"])
+    if filters["date_from"]:
+        clauses.append("e.event_date >= ?")
+        params.append(filters["date_from"])
+    if filters["date_to"]:
+        clauses.append("e.event_date <= ?")
+        params.append(filters["date_to"])
+    where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    return where_sql, params
 
 
 def create_app(test_config: dict[str, Any] | None = None) -> Flask:
