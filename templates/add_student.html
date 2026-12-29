@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+
+{% block title %}Add Student | Eventra{% endblock %}
+{% block page_title %}Add Student{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2>Add New Student</h2>
+    <p class="page-header-subtitle">Creates the student profile and a linked Eventra login account.</p>
+  </div>
+  <a href="{{ url_for('organizer_students') }}" class="btn btn-secondary">Back to Students</a>
+</div>
+
+<section class="card">
+  {% if errors %}
+    <div class="alert alert-danger" role="alert" style="margin-bottom: 18px;">
+      <div>
+        {% for error in errors %}
+          <div>{{ error }}</div>
+        {% endfor %}
+      </div>
+    </div>
+  {% endif %}
+
+  <form method="POST" action="{{ url_for('organizer_add_student') }}" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <div class="form-grid">
+      <div class="form-group">
+        <label class="form-label" for="full_name">Full Name</label>
+        <input
+          type="text"
+          id="full_name"
+          name="full_name"
+          class="form-control"
+          value="{{ form_data.full_name }}"
+          placeholder="e.g., Arjun Krishnan"
+          required
+          minlength="2"
+          maxlength="100"
+        >
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="roll_number">Roll Number</label>
+        <input
+          type="text"
+          id="roll_number"
+          name="roll_number"
+          class="form-control"
+          value="{{ form_data.roll_number }}"
+          placeholder="e.g., CS2026-042"
+          required
+          minlength="2"
+          maxlength="30"
+        >
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="department">Department</label>
+        <input
+          type="text"
+          id="department"
+          name="department"
+          class="form-control"
+          value="{{ form_data.department }}"
+          placeholder="e.g., Computer Science"
+          required
+          minlength="2"
+          maxlength="80"
+        >
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="year">Academic Year</label>
+        <select id="year" name="year" class="form-control" required>
+          {% for yr in allowed_years %}
+            <option value="{{ yr }}" {% if form_data.year == yr %}selected{% endif %}>{{ yr }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="form-group form-group-full">
+        <label class="form-label" for="username">Login Username</label>
+        <input
+          type="text"
+          id="username"
+          name="username"
+          class="form-control"
+          value="{{ form_data.username }}"
+          placeholder="e.g., arjun.cs26"
+          required
+          minlength="3"
+          maxlength="50"
+          autocomplete="off"
+        >
+        <span class="form-help">Must be unique. 3–50 characters (letters, numbers, dots, underscores, or hyphens).</span>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="password">Initial Password</label>
+        <input
+          type="password"
+          id="password"
+          name="password"
+          class="form-control"
+          required
+          minlength="8"
+          maxlength="128"
+          autocomplete="new-password"
+        >
+        <span class="form-help">Minimum 8 characters.</span>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="confirm_password">Confirm Password</label>
+        <input
+          type="password"
+          id="confirm_password"
+          name="confirm_password"
+          class="form-control"
+          required
+          minlength="8"
+          maxlength="128"
+          autocomplete="new-password"
+        >
+        <span class="form-help" id="passwordMatchHint"></span>
+      </div>
+    </div>
+
+    <div class="actions-row" style="margin-top: 22px;">
+      <button type="submit" class="btn btn-primary">Save Student</button>
+      <a href="{{ url_for('organizer_students') }}" class="btn btn-secondary">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}
