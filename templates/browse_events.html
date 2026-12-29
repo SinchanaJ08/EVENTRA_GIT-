@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+
+{% block title %}Browse Events | Eventra{% endblock %}
+{% block page_title %}Browse Events{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2>Upcoming College Events</h2>
+    <p class="page-header-subtitle">Explore upcoming events, inspect remaining seats, and register before the deadline.</p>
+  </div>
+  <a href="{{ url_for('student_registrations') }}" class="btn btn-light-purple">My Registrations</a>
+</div>
+
+<section class="card">
+  <form method="GET" action="{{ url_for('student_browse_events') }}" class="filter-bar">
+    <div class="filter-item">
+      <label class="form-label" for="searchEvent">Search</label>
+      <input
+        type="text"
+        id="searchEvent"
+        name="q"
+        class="form-control"
+        value="{{ filters.q }}"
+        placeholder="Search by title, venue, or topic..."
+      >
+    </div>
+
+    <div class="filter-item">
+      <label class="form-label" for="categoryFilter">Category</label>
+      <select id="categoryFilter" name="category" class="form-control">
+        <option value="">All Categories</option>
+        {% for cat in categories %}
+          <option value="{{ cat }}" {% if filters.category == cat %}selected{% endif %}>{{ cat }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="filter-actions">
+      <button type="submit" class="btn btn-primary">Filter</button>
+      {% if filters.category or filters.q %}
+        <a href="{{ url_for('student_browse_events') }}" class="btn btn-secondary">Clear</a>
+      {% endif %}
+    </div>
+  </form>
+
+  {% if events %}
+    <div class="events-grid">
+      {% for ev in events %}
+      <article class="event-card">
+        <div>
+          <div class="actions-row" style="justify-content: space-between; margin-bottom: 10px;">
+            <span class="badge badge-purple">{{ ev.category }}</span>
+            {% if ev.my_registration_id %}
+              <span class="badge badge-success">Registered</span>
+            {% elif ev.deadline_passed %}
+              <span class="badge badge-danger">Deadline Passed</span>
+            {% elif ev.remaining_seats == 0 %}
+              <span class="badge badge-warning">Seats Full</span>
+            {% else %}
+              <span class="badge badge-purple">{{ ev.remaining_seats }} Seats Left</span>
+            {% endif %}
+          </div>
+
+          <h3>{{ ev.title }}</h3>
+          <p style="font-size: 0.88rem; color: var(--text-secondary); margin-bottom: 10px;">
+            {{ ev.description[:130] }}{% if ev.description|length > 130 %}...{% endif %}
+          </p>
+
+          <div class="event-meta-list">
+            <div><strong>Date:</strong> {{ ev.event_date }} at {{ ev.start_time }}</div>
+            <div><strong>Venue:</strong> {{ ev.venue }}</div>
+            <div><strong>Deadline:</strong> {{ ev.registration_deadline }}</div>
+            <div><strong>Capacity:</strong> {{ ev.remaining_seats }} / {{ ev.max_participants }} remaining</div>
+          </div>
+        </div>
+
+        <div class="actions-row">
+          <a href="{{ url_for('student_event_detail', event_id=ev.id) }}" class="btn btn-sm btn-secondary">Details</a>
+
+          {% if ev.my_registration_id %}
+            {% if not ev.deadline_passed %}
+              <form method="POST" action="{{ url_for('student_cancel_registration', reg_id=ev.my_registration_id) }}" class="inline-form" data-confirm="Cancel your registration for '{{ ev.title }}'?">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="next" value="{{ url_for('student_browse_events') }}">
+                <button type="submit" class="btn btn-sm btn-danger-outline">Cancel Registration</button>
+              </form>
+            {% endif %}
+          {% elif ev.deadline_passed %}
+            <button type="button" class="btn btn-sm btn-secondary" disabled>Registration Closed</button>
+          {% elif ev.remaining_seats == 0 %}
+            <button type="button" class="btn btn-sm btn-secondary" disabled>Seats Full</button>
+          {% else %}
+            <form method="POST" action="{{ url_for('student_register_event', event_id=ev.id) }}" class="inline-form">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="next" value="{{ url_for('student_browse_events') }}">
+              <button type="submit" class="btn btn-sm btn-primary">Register Now</button>
+            </form>
+          {% endif %}
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="empty-state">
+      {% if filters.category or filters.q %}
+        <div class="empty-state-title">No upcoming events match your search.</div>
+        <p class="empty-state-text">Try clearing your search filters to view all available events.</p>
+        <a href="{{ url_for('student_browse_events') }}" class="btn btn-secondary">Show All Events</a>
+      {% else %}
+        <div class="empty-state-title">No upcoming events are open right now.</div>
+        <p class="empty-state-text">Events created by your college organizers will appear here automatically.</p>
+      {% endif %}
+    </div>
+  {% endif %}
+</section>
+{% endblock %}
