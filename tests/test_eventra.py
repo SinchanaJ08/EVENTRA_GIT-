@@ -791,12 +791,14 @@ class EventraTestCase(unittest.TestCase):
         self.assertEqual(r_alias.status_code, 302)
         self.assertIn("/teacher/login", r_alias.headers["Location"])
 
-        # Landing page exposes Student Login, Teacher Login, and scroll progress bar
+        # Landing page exposes Student Login, Teacher Login, scroll progress & loader hooks
         landing = teacher_client.get("/")
         self.assertEqual(landing.status_code, 200)
         self.assertIn(b"/student/login", landing.data)
         self.assertIn(b"/teacher/login", landing.data)
         self.assertIn(b"scrollProgressBar", landing.data)
+        self.assertIn(b"routeLoaderBar", landing.data)
+        self.assertIn(b"eventraLoaderPill", landing.data)
 
         # Dedicated Teacher Login blocks tampered role='student' and signs in teacher
         t_page = teacher_client.get("/teacher/login")
