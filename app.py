@@ -1762,6 +1762,164 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             absent_total=absent_total,
         )
 
+    @app.route("/student/dashboard")
+    @role_required("student")
+    def student_dashboard():
+        with transaction(app.config["DATABASE"]) as conn:
+            sync_past_events_status(conn)
+            student = _get_student_for_user(conn, g.current_user["id"])
+            if student is None:
+                abort(403)
+
+            total_registered = conn.execute(
+                """
+                SELECT COUNT(*) AS total
+                FROM registrations
+                WHERE student_id = ? AND status = 'Registered';
+                """,
+                (student["id"],),
+            ).fetchone()["total"]
+
+            events_attended = conn.execute(
+                """
+                SELECT COUNT(*) AS total
+                FROM registrations r
+                JOIN event_attendance ea ON ea.registration_id = r.id
+                WHERE r.student_id = ? AND r.status = 'Registered' AND ea.status = 'Present';
+                """,
+                (student["id"],),
+            ).fetchone()["total"]
+
+            upcoming_rows = conn.execute(
+                """
+                SELECT r.id AS registration_id, e.id AS event_id, e.title,
+                       e.category, e.venue, e.event_date, e.start_time, e.status
+                FROM registrations r
+                JOIN events e ON e.id = r.event_id
+                WHERE r.student_id = ? AND r.status = 'Registered' AND e.status = 'Upcoming'
+                ORDER BY e.event_date ASC, e.start_time ASC;
+                """,
+                (student["id"],),
+            ).fetchall()
+
+        upcoming_events = []
+        for row in upcoming_rows:
+            item = dict(row)
+            item["status"] = compute_effective_event_status(
+                item["event_date"], item["status"]
+            )
+            if item["status"] == "Upcoming":
+                upcoming_events.append(item)
+
+        return render_template(
+            "student_dashboard.html",
+            active_nav="dashboard",
+            student=dict(student),
+            stats={
+                "total_registered": total_registered,
+                "events_attended": events_attended,
+                "upcoming_registered": len(upcoming_events),
+            },
+            upcoming_events=upcoming_events,
+        )
+
+    @app.route("/student/certificates")
+    @role_required("student")
+    def student_certificates():
+        with transaction(app.config["DATABASE"]) as conn:
+            sync_past_events_status(conn)
+            student = _get_student_for_user(conn, g.current_user["id"])
+            if student is None:
+                abort(403)
+
+            rows = conn.execute(
+                """
+                SELECT r.id AS registration_id, e.id AS event_id, e.title,
+                       e.category, e.venue, e.event_date, e.status AS event_status,
+                       COALESCE(NULLIF(org.full_name, ''), org.username) AS organizer_name,
+                       ea.marked_at
+                FROM registrations r
+                JOIN events e ON e.id = r.event_id
+                JOIN users org ON org.id = e.created_by
+                JOIN event_attendance ea ON ea.registration_id = r.id
+                WHERE r.student_id = ?
+                  AND r.status = 'Registered'
+                  AND ea.status = 'Present'
+                  AND e.status = 'Completed'
+                ORDER BY e.event_date DESC, e.title ASC;
+                """,
+                (student["id"],),
+            ).fetchall()
+
+        certificates_list = []
+        for row in rows:
+            item = dict(row)
+            if (
+                compute_effective_event_status(
+                    item["event_date"], item["event_status"]
+                )
+                == "Completed"
+            ):
+                certificates_list.append(item)
+
+        return render_template(
+            "my_certificates.html",
+            active_nav="certificates",
+            student=dict(student),
+            certificates=certificates_list,
+        )
+
+    @app.route("/student/certificates/<int:reg_id>")
+    @role_required("student")
+    def student_certificate_view(reg_id: int):
+        with transaction(app.config["DATABASE"]) as conn:
+            sync_past_events_status(conn)
+            student = _get_student_for_user(conn, g.current_user["id"])
+            if student is None:
+                abort(403)
+
+            row = conn.execute(
+                """
+                SELECT r.id AS registration_id, r.student_id, r.status AS reg_status,
+                       s.full_name AS student_name, s.roll_number, s.department, s.year,
+                       e.title AS event_title, e.category, e.venue, e.event_date,
+                       e.status AS event_status,
+                       COALESCE(NULLIF(org.full_name, ''), org.username) AS organizer_name,
+                       ea.status AS attendance_status
+                FROM registrations r
+                JOIN students s ON s.id = r.student_id
+                JOIN events e ON e.id = r.event_id
+                JOIN users org ON org.id = e.created_by
+                LEFT JOIN event_attendance ea ON ea.registration_id = r.id
+                WHERE r.id = ?;
+                """,
+                (reg_id,),
+            ).fetchone()
+
+        if row is None:
+            abort(404)
+        if row["student_id"] != student["id"]:
+            abort(403)
+
+        effective_status = compute_effective_event_status(
+            row["event_date"], row["event_status"]
+        )
+        if (
+            row["reg_status"] != "Registered"
+            or effective_status != "Completed"
+            or row["attendance_status"] != "Present"
+        ):
+            return (
+                render_template(
+                    "error.html",
+                    status_code=403,
+                    error_title="Certificate Unavailable",
+                    error_message="Certificates are only issued to Present students after the event is marked Completed.",
+                ),
+                403,
+            )
+
+        return render_template("certificate.html", cert=dict(row))
     return app
 
 
