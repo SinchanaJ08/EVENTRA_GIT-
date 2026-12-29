@@ -128,9 +128,7 @@ def validate_event_fields(
 
     today = date.today()
     if parsed_event_date is not None:
-        if is_create and parsed_event_date < today:
-            errors.append("Event date cannot be in the past when creating an event.")
-        elif (
+        if (
             not is_create
             and original_event_date != event_date_str
             and parsed_event_date < today
