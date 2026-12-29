@@ -4,7 +4,7 @@
 {% block page_title %}{{ 'Create Event' if mode == 'create' else 'Edit Event' }}{% endblock %}
 
 {% block content %}
-<div class="page-header">
+<div class="page-header" data-reveal>
   <div>
     <h2>{{ 'Create New Event' if mode == 'create' else 'Edit Event' }}</h2>
     <p class="page-header-subtitle">
@@ -14,7 +14,7 @@
   <a href="{{ url_for('organizer_events') }}" class="btn btn-secondary">Back to Events</a>
 </div>
 
-<section class="card">
+<section class="card" data-reveal>
   {% if errors %}
     <div class="alert alert-danger" role="alert" style="margin-bottom: 18px;">
       <div>
@@ -29,6 +29,7 @@
     method="POST"
     action="{{ url_for('organizer_create_event') if mode == 'create' else url_for('organizer_edit_event', event_id=form_data.id) }}"
     novalidate
+    data-prevent-double-submit
   >
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
@@ -43,6 +44,7 @@
           value="{{ form_data.title }}"
           placeholder="e.g., Inter-College AI Hackathon"
           required
+          autofocus
           minlength="3"
           maxlength="150"
         >

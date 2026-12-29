@@ -1,13 +1,13 @@
 {% extends "base.html" %}
 
-{% block title %}Reports &amp; Export | Eventra{% endblock %}
-{% block page_title %}Reports{% endblock %}
+{% block title %}Reports &amp; Analytics | Eventra{% endblock %}
+{% block page_title %}Reports &amp; Analytics{% endblock %}
 
 {% block content %}
-<div class="page-header">
+<div class="page-header" data-reveal>
   <div>
-    <h2>Event Reports &amp; CSV Export</h2>
-    <p class="page-header-subtitle">Filter registrations, attendance, and student participation across events and departments.</p>
+    <h2>Event Analytics, Reports &amp; CSV Export</h2>
+    <p class="page-header-subtitle">Filter registrations, interactive attendance trends, and student participation across campus.</p>
   </div>
   {% if records %}
     <a
@@ -19,7 +19,26 @@
   {% endif %}
 </div>
 
-<section class="card">
+<section class="stats-grid" aria-label="Filtered analytics metrics">
+  <div class="stat-card" data-tilt data-reveal>
+    <div class="stat-top"><span class="stat-label">Matching Events</span></div>
+    <div class="stat-value" data-count-to="{{ analytics.events_count }}">{{ analytics.events_count }}</div>
+  </div>
+  <div class="stat-card" data-tilt data-reveal data-reveal-delay="60">
+    <div class="stat-top"><span class="stat-label">Active Bookings</span></div>
+    <div class="stat-value stat-accent" data-count-to="{{ analytics.total_registered }}">{{ analytics.total_registered }}</div>
+  </div>
+  <div class="stat-card" data-tilt data-reveal data-reveal-delay="120">
+    <div class="stat-top"><span class="stat-label">Marked Present</span></div>
+    <div class="stat-value" data-count-to="{{ analytics.total_present }}">{{ analytics.total_present }}</div>
+  </div>
+  <div class="stat-card" data-tilt data-reveal data-reveal-delay="180">
+    <div class="stat-top"><span class="stat-label">Attendance Rate</span></div>
+    <div class="stat-value" data-count-to="{{ analytics.attendance_rate_pct }}" data-count-suffix="%">{{ analytics.attendance_rate_pct }}%</div>
+  </div>
+</section>
+
+<section class="card" data-reveal>
   <form method="GET" action="{{ url_for('organizer_reports') }}" class="filter-bar">
     <div class="filter-item">
       <label class="form-label" for="reportEvent">Event</label>
@@ -72,7 +91,31 @@
   </form>
 </section>
 
-<section class="card">
+{% if event_summaries %}
+<section class="charts-grid" data-reveal>
+  <div class="card" style="margin-bottom: 0;">
+    <div class="card-header">
+      <h3 class="card-title">Event Performance &amp; Attendance</h3>
+    </div>
+    <div class="chart-canvas-box">
+      <canvas id="reportsPerfChart" aria-label="Registered vs Present vs Absent chart"></canvas>
+    </div>
+    <script type="application/json" data-chart-for="reportsPerfChart">{{ reports_perf_chart_json|safe }}</script>
+  </div>
+
+  <div class="card" style="margin-bottom: 0;">
+    <div class="card-header">
+      <h3 class="card-title">Registrations by Category</h3>
+    </div>
+    <div class="chart-canvas-box">
+      <canvas id="reportsCatChart" aria-label="Registrations per category breakdown"></canvas>
+    </div>
+    <script type="application/json" data-chart-for="reportsCatChart">{{ reports_cat_chart_json|safe }}</script>
+  </div>
+</section>
+{% endif %}
+
+<section class="card" data-reveal>
   <div class="card-header">
     <h3 class="card-title">Registrations &amp; Attendance per Event</h3>
   </div>
@@ -127,7 +170,7 @@
   {% endif %}
 </section>
 
-<section class="card">
+<section class="card" data-reveal>
   <div class="card-header">
     <h3 class="card-title">Participation per Student</h3>
   </div>
@@ -171,7 +214,7 @@
   {% endif %}
 </section>
 
-<section class="card">
+<section class="card" data-reveal>
   <div class="card-header">
     <h3 class="card-title">Detailed Export Records ({{ records|length }})</h3>
   </div>
@@ -227,4 +270,10 @@
     </div>
   {% endif %}
 </section>
+{% endblock %}
+
+{% block extra_scripts %}
+  {% if event_summaries %}
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  {% endif %}
 {% endblock %}

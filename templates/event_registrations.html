@@ -4,7 +4,7 @@
 {% block page_title %}Event Registrations{% endblock %}
 
 {% block content %}
-<div class="page-header">
+<div class="page-header" data-reveal>
   <div>
     <h2>{% if event %}Registrations – {{ event.title }}{% else %}Event Registrations{% endif %}</h2>
     <p class="page-header-subtitle">Inspect event participants, search by student name or roll number, and manage registrations.</p>
@@ -12,7 +12,7 @@
   <a href="{{ url_for('organizer_events') }}" class="btn btn-secondary">Back to Events</a>
 </div>
 
-<section class="card">
+<section class="card" data-reveal>
   <form method="GET" action="{{ url_for('organizer_event_registrations', event_id=event.id) if event else url_for('organizer_registrations') }}" class="filter-bar">
     {% if not event %}
       <div class="filter-item">

@@ -4,7 +4,7 @@
 {% block page_title %}Students{% endblock %}
 
 {% block content %}
-<div class="page-header">
+<div class="page-header" data-reveal>
   <div>
     <h2>Student Directory</h2>
     <p class="page-header-subtitle">Create, search, update, and safely manage student accounts.</p>
@@ -12,7 +12,7 @@
   <a href="{{ url_for('organizer_add_student') }}" class="btn btn-primary">Add Student</a>
 </div>
 
-<section class="card">
+<section class="card" data-reveal>
   <form method="GET" action="{{ url_for('organizer_students') }}" class="filter-bar">
     <div class="filter-item">
       <label class="form-label" for="searchQuery">Search Students</label>

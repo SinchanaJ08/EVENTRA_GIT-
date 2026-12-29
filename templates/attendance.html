@@ -4,7 +4,7 @@
 {% block page_title %}Event Attendance{% endblock %}
 
 {% block content %}
-<div class="page-header">
+<div class="page-header" data-reveal>
   <div>
     <h2>Event Attendance</h2>
     <p class="page-header-subtitle">Select a started event, mark Present or Absent for registered students, and save atomically.</p>
@@ -12,7 +12,7 @@
   <a href="{{ url_for('organizer_events') }}" class="btn btn-secondary">Back to Events</a>
 </div>
 
-<section class="card">
+<section class="card" data-reveal>
   <form method="GET" action="{{ url_for('organizer_attendance') }}" class="filter-bar">
     <div class="filter-item">
       <label class="form-label" for="eventSelect">Select Event</label>
@@ -75,7 +75,7 @@
         </div>
       </div>
 
-      <form method="POST" action="{{ url_for('organizer_attendance') }}">
+      <form method="POST" action="{{ url_for('organizer_attendance') }}" data-prevent-double-submit>
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="event_id" value="{{ selected_event.id }}">
 

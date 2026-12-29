@@ -4,18 +4,30 @@
 {% block page_title %}My Registrations{% endblock %}
 
 {% block content %}
-<div class="page-header">
+<div class="page-header" data-reveal>
   <div>
-    <h2>My Event Registrations</h2>
-    <p class="page-header-subtitle">Track your registrations and cancel before the event deadline if needed.</p>
+    <h2>My Event Registrations &amp; Passes</h2>
+    <p class="page-header-subtitle">View digital entry passes, filter bookings by status, or cancel prior to deadlines.</p>
   </div>
   <a href="{{ url_for('student_browse_events') }}" class="btn btn-primary">Browse Events</a>
 </div>
 
-<section class="card">
+<section class="card" data-reveal>
   {% if registrations %}
+    <div class="filter-bar" style="justify-content: space-between; margin-bottom: 18px;">
+      <div class="actions-row" id="bookingStatusTabs" role="tablist" aria-label="Filter bookings by status">
+        <button type="button" class="btn btn-sm btn-primary" data-booking-tab="all">All ({{ registrations|length }})</button>
+        <button type="button" class="btn btn-sm btn-secondary" data-booking-tab="Upcoming">Upcoming</button>
+        <button type="button" class="btn btn-sm btn-secondary" data-booking-tab="Completed">Past / Completed</button>
+        <button type="button" class="btn btn-sm btn-secondary" data-booking-tab="Cancelled">Cancelled</button>
+      </div>
+      <div style="min-width: 220px; flex: 0 1 280px;">
+        <input type="text" id="bookingSearchInput" class="form-control" placeholder="Filter by event title or venue...">
+      </div>
+    </div>
+
     <div class="table-responsive">
-      <table class="data-table">
+      <table class="data-table" id="registrationsTable">
         <thead>
           <tr>
             <th>Event</th>
@@ -30,10 +42,14 @@
         </thead>
         <tbody>
           {% for reg in registrations %}
-          <tr>
+          <tr
+            data-booking-row
+            data-tab-status="{{ 'Cancelled' if reg.registration_status == 'Cancelled' or reg.event_status == 'Cancelled' else reg.event_status }}"
+            data-search-text="{{ (reg.title ~ ' ' ~ reg.venue ~ ' ' ~ reg.category)|lower }}"
+          >
             <td>
               <strong>{{ reg.title }}</strong><br>
-              <span class="form-help">Registered: {{ reg.registered_at }}</span>
+              <span class="form-help">Pass #{{ reg.registration_id }} · Registered {{ reg.registered_at }}</span>
             </td>
             <td><span class="badge badge-purple">{{ reg.category }}</span></td>
             <td>{{ reg.event_date }} ({{ reg.start_time }})<br><span class="form-help">{{ reg.venue }}</span></td>
@@ -65,6 +81,19 @@
             </td>
             <td>
               <div class="actions-row">
+                {% if reg.registration_status == 'Registered' %}
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-light-purple"
+                    data-open-pass
+                    data-pass-title="{{ reg.title }}"
+                    data-pass-meta="{{ reg.event_date }} at {{ reg.start_time }} · {{ reg.venue }}"
+                    data-pass-holder="{{ student.full_name }} ({{ student.roll_number }})"
+                    data-pass-code="EVENTRA-REG-{{ reg.registration_id }}-{{ student.roll_number }}-EV{{ reg.event_id }}"
+                  >
+                    Ticket Pass
+                  </button>
+                {% endif %}
                 {% if reg.can_cancel %}
                   <form method="POST" action="{{ url_for('student_cancel_registration', reg_id=reg.registration_id) }}" class="inline-form" data-confirm="Cancel registration for '{{ reg.title }}'?">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -73,9 +102,6 @@
                 {% endif %}
                 {% if has_endpoint('student_certificate_view') and reg.event_status == 'Completed' and reg.registration_status == 'Registered' and reg.attendance_status == 'Present' %}
                   <a href="{{ url_for('student_certificate_view', reg_id=reg.registration_id) }}" class="btn btn-sm btn-primary">Certificate</a>
-                {% endif %}
-                {% if not reg.can_cancel and not (has_endpoint('student_certificate_view') and reg.event_status == 'Completed' and reg.registration_status == 'Registered' and reg.attendance_status == 'Present') %}
-                  <span class="form-help">—</span>
                 {% endif %}
               </div>
             </td>
@@ -92,4 +118,65 @@
     </div>
   {% endif %}
 </section>
+{% endblock %}
+
+{% block modals %}
+<div class="modal-backdrop no-print" id="ticketPassModal" role="dialog" aria-modal="true" aria-labelledby="passEventTitle" aria-hidden="true">
+  <div class="eventra-modal">
+    <div class="actions-row" style="justify-content: space-between; margin-bottom: 10px;">
+      <span class="badge badge-purple">Verified Eventra Digital Pass</span>
+      <button type="button" class="btn btn-sm btn-secondary" id="closePassModalBtn" aria-label="Close ticket modal">&times;</button>
+    </div>
+    <h3 id="passEventTitle" style="margin-bottom: 4px;"></h3>
+    <p id="passEventMeta" style="color: var(--text-secondary); font-size: 0.88rem; margin-bottom: 8px;"></p>
+    <div id="passHolderInfo" style="font-size: 0.86rem; font-weight: 600; color: var(--accent-glow);"></div>
+
+    <div class="qr-ticket-box">
+      <div id="passQrContainer"></div>
+      <div class="code-pill" id="passVerificationCode" style="background: #F5F3FF; color: #5B21B6; border-color: #DDD6FE;"></div>
+    </div>
+
+    <p style="font-size: 0.78rem; color: var(--text-secondary); text-align: center; margin-bottom: 0;">
+      Present this pass verification code at venue check-in. Linked directly to your active registration record.
+    </p>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+  <script>
+    (function () {
+      var tabs = document.querySelectorAll("[data-booking-tab]");
+      var search = document.getElementById("bookingSearchInput");
+      var rows = document.querySelectorAll("[data-booking-row]");
+      if (!tabs.length || !rows.length) return;
+      var activeTab = "all";
+
+      function applyFilter() {
+        var q = search ? search.value.trim().toLowerCase() : "";
+        rows.forEach(function (row) {
+          var st = row.getAttribute("data-tab-status") || "";
+          var txt = row.getAttribute("data-search-text") || "";
+          var matchTab = activeTab === "all" || st === activeTab;
+          var matchText = !q || txt.indexOf(q) !== -1;
+          row.style.display = matchTab && matchText ? "" : "none";
+        });
+      }
+
+      tabs.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          activeTab = btn.getAttribute("data-booking-tab") || "all";
+          tabs.forEach(function (b) {
+            var on = b === btn;
+            b.classList.toggle("btn-primary", on);
+            b.classList.toggle("btn-secondary", !on);
+          });
+          applyFilter();
+        });
+      });
+
+      if (search) search.addEventListener("input", applyFilter);
+    })();
+  </script>
 {% endblock %}

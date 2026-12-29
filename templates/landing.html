@@ -1,0 +1,393 @@
+{% extends "base.html" %}
+
+{% block title %}Eventra – Create Moments. Manage Experiences.{% endblock %}
+
+{% block extra_head %}
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.css">
+{% endblock %}
+
+{% block layout %}
+<div class="landing-wrapper page-transition-ready">
+  <header class="landing-nav">
+    <div class="landing-container landing-nav-inner">
+      <a href="{{ url_for('index') }}" class="brand-logo-row" style="text-decoration: none;">
+        <span class="brand-emblem" aria-hidden="true">
+          <img src="{{ url_for('static', filename='images/eventra-logo-badge.png') }}" alt="Eventra logo">
+        </span>
+        <div>
+          <div class="brand-name" style="font-size: 1.32rem; line-height: 1.1;">Eventra</div>
+          <div style="font-size: 0.72rem; color: var(--accent-glow); font-weight: 600;">Events made effortless.</div>
+        </div>
+      </a>
+
+      <nav class="landing-nav-links" aria-label="Landing navigation">
+        <a href="{{ url_for('public_explore') }}">Explore Events</a>
+        <a href="#categories">Categories</a>
+        <a href="#trending">Trending</a>
+        <a href="#why-eventra">Platform</a>
+      </nav>
+
+      <div class="actions-row">
+        {% if setup_required %}
+          <a href="{{ url_for('setup') }}" class="btn btn-primary btn-sm">Initial Organizer Setup</a>
+        {% elif current_user %}
+          <a href="{{ url_for('organizer_dashboard') if current_user.role == 'organizer' else url_for('student_dashboard') }}" class="btn btn-primary btn-sm">
+            Open {{ current_user.role|capitalize }} Portal
+          </a>
+        {% else %}
+          <a href="{{ url_for('login', role='student') }}" class="btn btn-secondary btn-sm">Sign In</a>
+          <a href="{{ url_for('login', role='organizer') }}" class="btn btn-primary btn-sm">Organizer Portal</a>
+        {% endif %}
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero Showcase -->
+    <section class="landing-hero">
+      <div class="landing-container hero-split">
+        <div data-reveal>
+          <div class="hero-kicker">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+            <span>Smart College Event Management System</span>
+          </div>
+
+          <h1 class="hero-headline">Create Moments. Manage Experiences.</h1>
+          <p class="hero-subcopy">
+            Discover campus symposiums, cultural festivals, workshops, and championships — powered by atomic seat reservation, live attendance verification, printable certificates, and real-time analytics.
+          </p>
+
+          <div class="actions-row" style="gap: 14px; margin-bottom: 26px;">
+            <a href="{{ url_for('student_browse_events') if current_user and current_user.role == 'student' else url_for('public_explore') }}" class="btn btn-primary btn-lg">
+              <span>Explore Events</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
+            </a>
+
+            {% if setup_required %}
+              <a href="{{ url_for('setup') }}" class="btn btn-secondary btn-lg">Start Organizing</a>
+            {% elif current_user and current_user.role == 'organizer' %}
+              <a href="{{ url_for('organizer_dashboard') }}" class="btn btn-secondary btn-lg">Start Organizing</a>
+            {% else %}
+              <a href="{{ url_for('login', role='organizer') }}" class="btn btn-secondary btn-lg">Start Organizing</a>
+            {% endif %}
+          </div>
+
+          {% if setup_required %}
+            <div class="alert alert-info" style="max-width: 520px;">
+              <span><strong>Fresh System Ready:</strong> No organizer account exists yet. Complete one-time setup to launch Eventra.</span>
+              <a href="{{ url_for('setup') }}" class="btn btn-sm btn-light-purple">Setup Now</a>
+            </div>
+          {% endif %}
+        </div>
+
+        <!-- Auto-Playing Featured Events Hero Carousel -->
+        <div class="hero-carousel-card" data-reveal data-reveal-delay="120">
+          <div class="swiper" data-swiper="hero">
+            <div class="swiper-wrapper">
+              {% if featured_events %}
+                {% for ev in featured_events %}
+                <div class="swiper-slide">
+                  <div class="hero-slide">
+                    <div class="hero-slide-media">
+                      <img src="{{ url_for('static', filename=cover_for_category(ev.category)) }}" alt="{{ ev.category }} event stage visual">
+                      <div class="event-cover-overlay">
+                        <div class="actions-row" style="justify-content: space-between;">
+                          <span class="badge badge-purple">{{ ev.category }}</span>
+                          {% if ev.remaining_seats == 0 %}
+                            <span class="badge badge-warning">Seats Full</span>
+                          {% else %}
+                            <span class="badge badge-success">{{ ev.remaining_seats }} Seats Left</span>
+                          {% endif %}
+                        </div>
+                        <div>
+                          <span style="font-size: 0.78rem; color: var(--accent-glow); font-weight: 600;">{{ ev.event_date }} · {{ ev.start_time }}</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="hero-slide-caption">
+                      <h3 style="margin-bottom: 6px;">{{ ev.title }}</h3>
+                      <p style="font-size: 0.86rem; color: var(--text-secondary); margin-bottom: 12px;">
+                        {{ ev.venue }} · Organized by {{ ev.organizer_name }}
+                      </p>
+                      <div class="occupancy-track">
+                        <div class="occupancy-fill" style="width: {{ ev.fill_pct }}%;"></div>
+                      </div>
+                      <div class="actions-row" style="justify-content: space-between; margin-top: 14px;">
+                        <span style="font-size: 0.82rem; color: var(--text-secondary);">{{ ev.registered_count }} / {{ ev.max_participants }} registered</span>
+                        <a href="{{ url_for('public_event_detail', event_id=ev.id) }}" class="btn btn-sm btn-light-purple">View Details</a>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                {% endfor %}
+              {% else %}
+                <div class="swiper-slide">
+                  <div class="hero-slide">
+                    <div class="hero-slide-media">
+                      <img src="{{ url_for('static', filename='images/covers/stage-wide.jpg') }}" alt="Eventra auditorium stage">
+                      <div class="event-cover-overlay">
+                        <span class="badge badge-purple">Live Campus Engine</span>
+                        <span style="font-size: 0.8rem; color: var(--accent-glow);">Zero Demo Data · Real DB Powered</span>
+                      </div>
+                    </div>
+                    <div class="hero-slide-caption">
+                      <h3>Your Campus Stage Awaits</h3>
+                      <p style="font-size: 0.88rem; color: var(--text-secondary); margin-bottom: 14px;">
+                        No upcoming events have been published yet. Events created by college organizers appear here automatically.
+                      </p>
+                      <a href="{{ url_for('setup') if setup_required else url_for('organizer_create_event') if current_user and current_user.role == 'organizer' else url_for('login', role='organizer') }}" class="btn btn-sm btn-primary">
+                        Launch First Event
+                      </a>
+                    </div>
+                  </div>
+                </div>
+                <div class="swiper-slide">
+                  <div class="hero-slide">
+                    <div class="hero-slide-media">
+                      <img src="{{ url_for('static', filename='images/covers/campus-night.jpg') }}" alt="Campus pavilion night atmosphere">
+                      <div class="event-cover-overlay">
+                        <span class="badge badge-purple">Atomic Verification</span>
+                        <span style="font-size: 0.8rem; color: var(--accent-glow);">Attendance &amp; A4 Certificates</span>
+                      </div>
+                    </div>
+                    <div class="hero-slide-caption">
+                      <h3>Verified Student Credentials</h3>
+                      <p style="font-size: 0.88rem; color: var(--text-secondary); margin-bottom: 14px;">
+                        Every registration pass, attendance roster, and print-ready certificate stays synced cleanly with PostgreSQL &amp; SQLite.
+                      </p>
+                      <a href="{{ url_for('public_explore') }}" class="btn btn-sm btn-secondary">Open Event Discovery</a>
+                    </div>
+                  </div>
+                </div>
+              {% endif %}
+            </div>
+
+            <div class="carousel-controls-bar">
+              <div class="actions-row">
+                <button type="button" class="btn btn-sm btn-secondary" data-swiper-prev aria-label="Previous featured slide">&larr;</button>
+                <button type="button" class="btn btn-sm btn-secondary" data-swiper-next aria-label="Next featured slide">&rarr;</button>
+                <button type="button" class="btn btn-sm btn-light-purple" data-autoplay-toggle data-paused="false" aria-label="Pause featured carousel">Pause</button>
+              </div>
+              <div class="swiper-pagination" style="position: static; width: auto;"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Real Live Platform Counters -->
+    <section class="landing-section" style="padding-top: 24px; padding-bottom: 40px;">
+      <div class="landing-container">
+        <div class="stats-grid" data-reveal>
+          <div class="stat-card" data-tilt>
+            <div class="stat-top">
+              <span class="stat-label">Upcoming Events</span>
+              <span class="stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"></rect><line x1="3" y1="10" x2="21" y2="10"></line></svg></span>
+            </div>
+            <div class="stat-value stat-accent" data-count-to="{{ stats.upcoming_events }}">{{ stats.upcoming_events }}</div>
+            <div class="stat-hint">Open for campus participation</div>
+          </div>
+          <div class="stat-card" data-tilt>
+            <div class="stat-top">
+              <span class="stat-label">Total Events</span>
+              <span class="stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg></span>
+            </div>
+            <div class="stat-value" data-count-to="{{ stats.total_events }}">{{ stats.total_events }}</div>
+            <div class="stat-hint">{{ stats.completed_events }} completed milestone(s)</div>
+          </div>
+          <div class="stat-card" data-tilt>
+            <div class="stat-top">
+              <span class="stat-label">Active Bookings</span>
+              <span class="stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 14l2 2 4-4"></path><rect x="4" y="3" width="16" height="18" rx="2"></rect></svg></span>
+            </div>
+            <div class="stat-value" data-count-to="{{ stats.total_registrations }}">{{ stats.total_registrations }}</div>
+            <div class="stat-hint">Verified atomic registrations</div>
+          </div>
+          <div class="stat-card" data-tilt>
+            <div class="stat-top">
+              <span class="stat-label">Active Students</span>
+              <span class="stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle></svg></span>
+            </div>
+            <div class="stat-value" data-count-to="{{ stats.total_students }}">{{ stats.total_students }}</div>
+            <div class="stat-hint">Calculated live from database</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Popular Event Categories -->
+    <section class="landing-section" id="categories">
+      <div class="landing-container">
+        <div class="section-header-center" data-reveal>
+          <span class="badge badge-purple" style="margin-bottom: 10px;">Campus Tracks</span>
+          <h2>Popular Event Categories</h2>
+          <p>Browse real college schedules across hackathons, fests, inter-college sports, and hands-on studio labs.</p>
+        </div>
+
+        <div class="category-grid">
+          {% for cat in categories_summary %}
+          <a href="{{ url_for('public_explore', category=cat.name) }}" class="category-tile" data-tilt data-reveal data-reveal-delay="{{ loop.index0 * 70 }}">
+            <img src="{{ url_for('static', filename=cat.cover) }}" alt="{{ cat.name }} cover" class="category-tile-bg" loading="lazy">
+            <div class="category-tile-scrim"></div>
+            <div class="category-tile-content">
+              <span class="badge badge-purple" style="margin-bottom: 8px;">{{ cat.upcoming_count }} Upcoming</span>
+              <h3 style="margin-bottom: 4px;">{{ cat.name }}</h3>
+              <span style="font-size: 0.82rem; color: var(--text-secondary);">{{ cat.total_count }} total event(s)</span>
+            </div>
+          </a>
+          {% endfor %}
+        </div>
+      </div>
+    </section>
+
+    <!-- Trending Events Horizontal Carousel -->
+    <section class="landing-section" id="trending">
+      <div class="landing-container" data-carousel-wrap>
+        <div class="page-header" data-reveal>
+          <div>
+            <span class="badge badge-purple" style="margin-bottom: 8px;">Swipe &amp; Discover</span>
+            <h2>Trending Campus Events</h2>
+            <p class="page-header-subtitle">Sorted live by confirmed student registrations.</p>
+          </div>
+          <div class="actions-row">
+            <button type="button" class="btn btn-sm btn-secondary" data-carousel-prev aria-label="Scroll left">&larr;</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-carousel-next aria-label="Scroll right">&rarr;</button>
+            <a href="{{ url_for('public_explore', sort='trending') }}" class="btn btn-sm btn-light-purple">View All</a>
+          </div>
+        </div>
+
+        {% if trending_events %}
+          <div class="swiper" data-swiper="carousel" data-reveal>
+            <div class="swiper-wrapper">
+              {% for ev in trending_events %}
+              <div class="swiper-slide">
+                <article class="event-card" data-tilt style="height: 100%;">
+                  <div class="event-cover-box">
+                    <img src="{{ url_for('static', filename=cover_for_category(ev.category)) }}" alt="{{ ev.title }} banner" loading="lazy">
+                    <div class="event-cover-overlay">
+                      <div class="actions-row" style="justify-content: space-between;">
+                        <span class="badge badge-purple">{{ ev.category }}</span>
+                        <span class="badge {{ 'badge-warning' if ev.remaining_seats == 0 else 'badge-success' }}">
+                          {{ ev.remaining_seats }} Seats Left
+                        </span>
+                      </div>
+                      <span style="font-size: 0.78rem; color: #FFFFFF; font-weight: 600;">{{ ev.event_date }} · {{ ev.start_time }}</span>
+                    </div>
+                  </div>
+                  <div class="event-card-body">
+                    <div>
+                      <h3>{{ ev.title }}</h3>
+                      <div class="event-meta-list">
+                        <div><strong>Venue:</strong> {{ ev.venue }}</div>
+                        <div><strong>Access:</strong> Free Campus Pass</div>
+                      </div>
+                      <div class="occupancy-track"><div class="occupancy-fill" style="width: {{ ev.fill_pct }}%;"></div></div>
+                    </div>
+                    <a href="{{ url_for('public_event_detail', event_id=ev.id) }}" class="btn btn-sm btn-primary btn-block">Explore Event</a>
+                  </div>
+                </article>
+              </div>
+              {% endfor %}
+            </div>
+            <div class="swiper-pagination" style="position: static; margin-top: 18px;"></div>
+          </div>
+        {% else %}
+          <div class="empty-state" data-reveal>
+            <div class="empty-state-title">No upcoming events have been published yet.</div>
+            <p class="empty-state-text">Once organizers create events, trending schedules appear here automatically with live seat availability.</p>
+            <a href="{{ url_for('setup') if setup_required else url_for('login', role='organizer') }}" class="btn btn-primary">Sign In as Organizer</a>
+          </div>
+        {% endif %}
+      </div>
+    </section>
+
+    <!-- Why Choose Eventra & Workflow Voices -->
+    <section class="landing-section" id="why-eventra">
+      <div class="landing-container">
+        <div class="section-header-center" data-reveal>
+          <span class="badge badge-purple" style="margin-bottom: 10px;">Built With Engineering Rigor</span>
+          <h2>Why Colleges Choose Eventra</h2>
+          <p>Designed around real campus constraints — from zero overbooking to verified participation certificates.</p>
+        </div>
+
+        <div class="bento-grid">
+          <div class="bento-card" data-tilt data-reveal>
+            <span class="badge badge-purple" style="margin-bottom: 12px;">Atomic Seat Locks</span>
+            <h3>Zero Overbooking Under Load</h3>
+            <p>Row-level locking and immediate transaction checks verify available capacity inside the same database transaction.</p>
+          </div>
+          <div class="bento-card" data-tilt data-reveal data-reveal-delay="80">
+            <span class="badge badge-success" style="margin-bottom: 12px;">Verified Credentials</span>
+            <h3>Attendance-Gated Certificates</h3>
+            <p>Only students marked Present after a Completed event can view or save their printable A4 participation certificate.</p>
+          </div>
+          <div class="bento-card" data-tilt data-reveal data-reveal-delay="160">
+            <span class="badge badge-purple" style="margin-bottom: 12px;">Role Isolation</span>
+            <h3>Dedicated Organizer &amp; Student Portals</h3>
+            <p>Every endpoint validates session roles server-side, ensuring strict data separation and safe history-preserving account management.</p>
+          </div>
+        </div>
+
+        <div class="bento-grid" style="margin-top: 22px;">
+          <div class="bento-card" data-reveal style="border-color: var(--border-glow);">
+            <span class="badge badge-purple" style="margin-bottom: 10px;">Faculty Coordinator Workflow</span>
+            <p style="font-size: 0.98rem; color: #FFFFFF; margin-bottom: 10px;">
+              "Manage student rosters, publish schedules without double-booked venues, track live attendance with one tap, and download sanitized CSV reports."
+            </p>
+            <span style="font-size: 0.82rem; color: var(--accent-glow); font-weight: 600;">Organizer Portal Highlights</span>
+          </div>
+          <div class="bento-card" data-reveal data-reveal-delay="100" style="border-color: var(--border-glow);">
+            <span class="badge badge-purple" style="margin-bottom: 10px;">Student Participant Experience</span>
+            <p style="font-size: 0.98rem; color: #FFFFFF; margin-bottom: 10px;">
+              "Search upcoming college fests, reserve seats instantly, access a digital verification pass modal, and print official A4 certificates anytime."
+            </p>
+            <span style="font-size: 0.82rem; color: var(--accent-glow); font-weight: 600;">Student Portal Highlights</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bottom CTA -->
+    <section class="landing-section">
+      <div class="landing-container">
+        <div class="cta-cinematic" data-reveal>
+          <h2 style="font-size: clamp(1.7rem, 3vw, 2.5rem); margin-bottom: 12px;">Ready to Elevate Your Campus Events?</h2>
+          <p style="color: var(--text-secondary); max-width: 580px; margin: 0 auto 24px;">
+            Step into a unified, database-driven platform for coordinators and students — completely free of cluttered spreadsheets.
+          </p>
+          <div class="actions-row" style="justify-content: center; gap: 14px;">
+            <a href="{{ url_for('public_explore') }}" class="btn btn-primary btn-lg">Explore Events</a>
+            <a href="{{ url_for('setup') if setup_required else url_for('login', role='organizer') }}" class="btn btn-secondary btn-lg">
+              {{ 'Run Initial Setup' if setup_required else 'Organizer Sign In' }}
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="landing-container footer-grid">
+      <div class="brand-logo-row">
+        <span class="brand-emblem brand-emblem-sm">
+          <img src="{{ url_for('static', filename='images/eventra-logo-badge.png') }}" alt="Eventra logo">
+        </span>
+        <div>
+          <strong style="color: #FFFFFF;">Eventra</strong>
+          <div style="font-size: 0.78rem; color: var(--text-secondary);">Smart College Event Management System · Events made effortless.</div>
+        </div>
+      </div>
+
+      <div class="actions-row" style="gap: 18px; font-size: 0.86rem;">
+        <a href="{{ url_for('public_explore') }}">Explore</a>
+        <a href="{{ url_for('login', role='student') }}">Student Login</a>
+        <a href="{{ url_for('login', role='organizer') }}">Organizer Login</a>
+      </div>
+    </div>
+  </footer>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+  <script src="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.js"></script>
+{% endblock %}

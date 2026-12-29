@@ -4,7 +4,7 @@
 {% block page_title %}Edit Student{% endblock %}
 
 {% block content %}
-<div class="page-header">
+<div class="page-header" data-reveal>
   <div>
     <h2>Edit Student Details</h2>
     <p class="page-header-subtitle">Update academic information, login username, or reset password.</p>
@@ -12,7 +12,7 @@
   <a href="{{ url_for('organizer_students') }}" class="btn btn-secondary">Back to Students</a>
 </div>
 
-<section class="card">
+<section class="card" data-reveal>
   {% if errors %}
     <div class="alert alert-danger" role="alert" style="margin-bottom: 18px;">
       <div>
@@ -23,7 +23,7 @@
     </div>
   {% endif %}
 
-  <form method="POST" action="{{ url_for('organizer_edit_student', student_id=form_data.id) }}" novalidate>
+  <form method="POST" action="{{ url_for('organizer_edit_student', student_id=form_data.id) }}" novalidate data-prevent-double-submit>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
     <div class="form-grid">
@@ -94,29 +94,35 @@
 
       <div class="form-group">
         <label class="form-label" for="password">New Password (Optional)</label>
-        <input
-          type="password"
-          id="password"
-          name="password"
-          class="form-control"
-          minlength="8"
-          maxlength="128"
-          autocomplete="new-password"
-        >
+        <div class="password-input-wrap">
+          <input
+            type="password"
+            id="password"
+            name="password"
+            class="form-control"
+            minlength="8"
+            maxlength="128"
+            autocomplete="new-password"
+          >
+          <button type="button" class="password-toggle-btn" data-password-toggle="password" aria-label="Show password" aria-pressed="false">Show</button>
+        </div>
         <span class="form-help">Leave blank to keep the existing password.</span>
       </div>
 
       <div class="form-group">
         <label class="form-label" for="confirm_password">Confirm New Password</label>
-        <input
-          type="password"
-          id="confirm_password"
-          name="confirm_password"
-          class="form-control"
-          minlength="8"
-          maxlength="128"
-          autocomplete="new-password"
-        >
+        <div class="password-input-wrap">
+          <input
+            type="password"
+            id="confirm_password"
+            name="confirm_password"
+            class="form-control"
+            minlength="8"
+            maxlength="128"
+            autocomplete="new-password"
+          >
+          <button type="button" class="password-toggle-btn" data-password-toggle="confirm_password" aria-label="Show password" aria-pressed="false">Show</button>
+        </div>
         <span class="form-help" id="passwordMatchHint"></span>
       </div>
     </div>

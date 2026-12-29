@@ -3,8 +3,12 @@
 {% block title %}{{ event.title }} | Eventra{% endblock %}
 {% block page_title %}Event Details{% endblock %}
 
+{% block extra_head %}
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.css">
+{% endblock %}
+
 {% block content %}
-<div class="page-header">
+<div class="page-header" data-reveal>
   <div>
     <h2>{{ event.title }}</h2>
     <p class="page-header-subtitle">Organized by {{ event.organizer_name }}</p>
@@ -12,66 +16,138 @@
   <a href="{{ url_for('student_browse_events') }}" class="btn btn-secondary">Back to Browse Events</a>
 </div>
 
-<section class="card">
-  <div class="actions-row" style="margin-bottom: 16px;">
-    <span class="badge badge-purple">{{ event.category }}</span>
-    {% if event.status == 'Upcoming' %}
-      <span class="badge badge-purple">Upcoming</span>
-    {% elif event.status == 'Completed' %}
-      <span class="badge badge-success">Completed</span>
-    {% else %}
-      <span class="badge badge-danger">Cancelled</span>
-    {% endif %}
-    {% if event.my_registration_id %}
-      <span class="badge badge-success">You are Registered</span>
-    {% endif %}
+{% set slides = gallery_for_event(event.category) %}
+<div class="detail-cover-hero" data-reveal>
+  <div class="swiper" data-swiper="gallery">
+    <div class="swiper-wrapper">
+      {% for sl in slides %}
+      <div class="swiper-slide detail-cover-slide">
+        <img src="{{ url_for('static', filename=sl.src) }}" alt="{{ event.title }} — {{ sl.label }}">
+      </div>
+      {% endfor %}
+    </div>
+    <div class="swiper-pagination"></div>
   </div>
+</div>
 
-  <p style="font-size: 0.96rem; margin-bottom: 20px;">{{ event.description }}</p>
+<div class="hero-split" style="align-items: start; gap: 24px;">
+  <section class="card" data-reveal>
+    <div class="actions-row" style="margin-bottom: 16px;">
+      <span class="badge badge-purple">{{ event.category }}</span>
+      {% if event.status == 'Upcoming' %}
+        <span class="badge badge-purple">Upcoming</span>
+      {% elif event.status == 'Completed' %}
+        <span class="badge badge-success">Completed</span>
+      {% else %}
+        <span class="badge badge-danger">Cancelled</span>
+      {% endif %}
+      {% if event.my_registration_id %}
+        <span class="badge badge-success">You are Registered</span>
+      {% endif %}
+    </div>
 
-  <div class="profile-banner">
-    <div>
-      <div class="profile-item-label">Event Date &amp; Start Time</div>
-      <div class="profile-item-value">{{ event.event_date }} at {{ event.start_time }}</div>
-    </div>
-    <div>
-      <div class="profile-item-label">Venue</div>
-      <div class="profile-item-value">{{ event.venue }}</div>
-    </div>
-    <div>
-      <div class="profile-item-label">Registration Deadline</div>
-      <div class="profile-item-value">{{ event.registration_deadline }}</div>
-    </div>
-    <div>
-      <div class="profile-item-label">Remaining Seats</div>
-      <div class="profile-item-value">{{ event.remaining_seats }} / {{ event.max_participants }}</div>
-    </div>
-  </div>
+    <p style="font-size: 0.98rem; color: var(--text-secondary); margin-bottom: 20px;">{{ event.description }}</p>
 
-  <div class="actions-row">
-    {% if event.my_registration_id %}
-      {% if event.status == 'Upcoming' and not event.deadline_passed %}
-        <form method="POST" action="{{ url_for('student_cancel_registration', reg_id=event.my_registration_id) }}" class="inline-form" data-confirm="Cancel your registration for '{{ event.title }}'?">
+    <div class="profile-banner">
+      <div>
+        <div class="profile-item-label">Event Date &amp; Start Time</div>
+        <div class="profile-item-value">{{ event.event_date }} at {{ event.start_time }}</div>
+      </div>
+      <div>
+        <div class="profile-item-label">Venue</div>
+        <div class="profile-item-value">{{ event.venue }}</div>
+      </div>
+      <div>
+        <div class="profile-item-label">Registration Deadline</div>
+        <div class="profile-item-value">{{ event.registration_deadline }}</div>
+      </div>
+      <div>
+        <div class="profile-item-label">Remaining Seats</div>
+        <div class="profile-item-value">{{ event.remaining_seats }} / {{ event.max_participants }}</div>
+      </div>
+    </div>
+  </section>
+
+  <aside class="card" data-reveal data-reveal-delay="80" style="border-color: var(--border-glow);">
+    <h3 style="margin-bottom: 6px;">Seat Reservation</h3>
+    <p style="color: var(--text-secondary); font-size: 0.88rem; margin-bottom: 16px;">
+      Standard College Student Pass · Single-seat atomic booking with instant confirmation.
+    </p>
+
+    <div style="padding: 14px 16px; border-radius: 12px; background: rgba(9,7,17,0.62); border: 1px solid var(--border-subtle); margin-bottom: 18px;">
+      <div class="actions-row" style="justify-content: space-between; margin-bottom: 6px;">
+        <span style="font-weight: 600;">Campus Pass (1 Seat)</span>
+        <strong style="color: var(--accent-glow);">Free</strong>
+      </div>
+      <div style="font-size: 0.8rem; color: var(--text-secondary);">
+        Occupied: {{ event.registered_count }} / {{ event.max_participants }}
+      </div>
+      <div class="occupancy-track"><div class="occupancy-fill" style="width: {{ event.fill_pct }}%;"></div></div>
+    </div>
+
+    <div class="actions-row">
+      {% if event.my_registration_id %}
+        {% if event.status == 'Upcoming' and not event.deadline_passed %}
+          <form method="POST" action="{{ url_for('student_cancel_registration', reg_id=event.my_registration_id) }}" class="inline-form" style="width: 100%;" data-confirm="Cancel your registration for '{{ event.title }}'?">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="next" value="{{ url_for('student_event_detail', event_id=event.id) }}">
+            <button type="submit" class="btn btn-danger-outline btn-block">Cancel Registration</button>
+          </form>
+        {% else %}
+          <button type="button" class="btn btn-secondary btn-block" disabled>Registration Locked</button>
+        {% endif %}
+      {% elif event.status != 'Upcoming' %}
+        <button type="button" class="btn btn-secondary btn-block" disabled>Event {{ event.status }}</button>
+      {% elif event.deadline_passed %}
+        <button type="button" class="btn btn-secondary btn-block" disabled>Registration Deadline Passed</button>
+      {% elif event.remaining_seats == 0 %}
+        <button type="button" class="btn btn-secondary btn-block" disabled>Seats Full</button>
+      {% else %}
+        <form method="POST" action="{{ url_for('student_register_event', event_id=event.id) }}" class="inline-form" style="width: 100%;" data-prevent-double-submit>
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="next" value="{{ url_for('student_event_detail', event_id=event.id) }}">
-          <button type="submit" class="btn btn-danger-outline">Cancel Registration</button>
+          <button type="submit" class="btn btn-primary btn-block btn-lg">Confirm Registration</button>
         </form>
-      {% else %}
-        <button type="button" class="btn btn-secondary" disabled>Registration Locked</button>
       {% endif %}
-    {% elif event.status != 'Upcoming' %}
-      <button type="button" class="btn btn-secondary" disabled>Event {{ event.status }}</button>
-    {% elif event.deadline_passed %}
-      <button type="button" class="btn btn-secondary" disabled>Registration Deadline Passed</button>
-    {% elif event.remaining_seats == 0 %}
-      <button type="button" class="btn btn-secondary" disabled>Seats Full</button>
-    {% else %}
-      <form method="POST" action="{{ url_for('student_register_event', event_id=event.id) }}" class="inline-form">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <input type="hidden" name="next" value="{{ url_for('student_event_detail', event_id=event.id) }}">
-        <button type="submit" class="btn btn-primary">Confirm Registration</button>
-      </form>
-    {% endif %}
+    </div>
+  </aside>
+</div>
+
+{% if related_events %}
+<section class="card" style="margin-top: 22px;" data-carousel-wrap data-reveal>
+  <div class="card-header">
+    <h3 class="card-title">Related Upcoming Events</h3>
+    <div class="actions-row">
+      <button type="button" class="btn btn-sm btn-secondary" data-carousel-prev>&larr;</button>
+      <button type="button" class="btn btn-sm btn-secondary" data-carousel-next>&rarr;</button>
+    </div>
+  </div>
+  <div class="swiper" data-swiper="carousel">
+    <div class="swiper-wrapper">
+      {% for rel in related_events %}
+      <div class="swiper-slide">
+        <a href="{{ url_for('student_event_detail', event_id=rel.id) }}" class="event-card" style="height: 100%; color: inherit;">
+          <div class="event-cover-box" style="height: 135px;">
+            <img src="{{ url_for('static', filename=cover_for_category(rel.category)) }}" alt="{{ rel.title }}" loading="lazy">
+            <div class="event-cover-overlay">
+              <span class="badge badge-purple">{{ rel.category }}</span>
+              <span style="font-size: 0.78rem; color: #FFFFFF;">{{ rel.event_date }}</span>
+            </div>
+          </div>
+          <div class="event-card-body" style="padding: 14px 16px;">
+            <strong>{{ rel.title }}</strong>
+            <span style="font-size: 0.82rem; color: var(--accent-glow);">{{ rel.venue }} · {{ rel.remaining_seats }} seats left</span>
+          </div>
+        </a>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="swiper-pagination" style="position: static; margin-top: 12px;"></div>
   </div>
 </section>
+{% endif %}
+{% endblock %}
+
+{% block extra_scripts %}
+  <script src="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.js"></script>
 {% endblock %}
