@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import csv
 import hmac
+import io
 import os
 import secrets
 import sqlite3
@@ -12,6 +14,7 @@ from typing import Any, Callable
 
 from flask import (
     Flask,
+    Response,
     abort,
     flash,
     g,
@@ -37,6 +40,7 @@ from validators import (
     ALLOWED_ROLES,
     ALLOWED_YEARS,
     EVENT_CATEGORIES,
+    parse_iso_date,
     validate_event_fields,
     validate_password,
     validate_student_fields,
@@ -94,6 +98,60 @@ def _get_student_for_user(conn: sqlite3.Connection, user_id: int) -> sqlite3.Row
         """,
         (user_id,),
     ).fetchone()
+
+
+def _sanitize_csv_cell(value: Any) -> str:
+    """Neutralize spreadsheet formula prefixes while keeping normal text untouched."""
+    text = "" if value is None else str(value)
+    if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return f"'{text}"
+    return text
+
+
+def _extract_report_filters(args: Any) -> dict[str, str]:
+    """Normalize and validate report filter query parameters."""
+    raw_event_id = args.get("event_id", "").strip()
+    event_id = raw_event_id if raw_event_id.isdigit() else ""
+    category = args.get("category", "").strip()
+    if category not in EVENT_CATEGORIES:
+        category = ""
+    department = args.get("department", "").strip()
+    date_from = args.get("date_from", "").strip()
+    if date_from and parse_iso_date(date_from) is None:
+        date_from = ""
+    date_to = args.get("date_to", "").strip()
+    if date_to and parse_iso_date(date_to) is None:
+        date_to = ""
+    return {
+        "event_id": event_id,
+        "category": category,
+        "department": department,
+        "date_from": date_from,
+        "date_to": date_to,
+    }
+
+
+def _build_report_where(filters: dict[str, str]) -> tuple[str, list[Any]]:
+    """Build parameterized WHERE clauses shared by report tables and CSV export."""
+    clauses: list[str] = []
+    params: list[Any] = []
+    if filters["event_id"]:
+        clauses.append("e.id = ?")
+        params.append(int(filters["event_id"]))
+    if filters["category"]:
+        clauses.append("e.category = ?")
+        params.append(filters["category"])
+    if filters["department"]:
+        clauses.append("s.department = ?")
+        params.append(filters["department"])
+    if filters["date_from"]:
+        clauses.append("e.event_date >= ?")
+        params.append(filters["date_from"])
+    if filters["date_to"]:
+        clauses.append("e.event_date <= ?")
+        params.append(filters["date_to"])
+    where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    return where_sql, params
 
 
 def create_app(test_config: dict[str, Any] | None = None) -> Flask:
@@ -1920,6 +1978,190 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             )
 
         return render_template("certificate.html", cert=dict(row))
+
+    @app.route("/organizer/reports")
+    @role_required("organizer")
+    def organizer_reports():
+        filters = _extract_report_filters(request.args)
+        where_sql, params = _build_report_where(filters)
+
+        with transaction(app.config["DATABASE"]) as conn:
+            sync_past_events_status(conn)
+
+            all_events = conn.execute(
+                "SELECT id, title, event_date FROM events ORDER BY event_date DESC, title ASC;"
+            ).fetchall()
+            all_departments = conn.execute(
+                "SELECT DISTINCT department FROM students ORDER BY department ASC;"
+            ).fetchall()
+
+            detail_rows = conn.execute(
+                f"""
+                SELECT e.title AS event_title, e.category, e.event_date,
+                       s.full_name AS student_name, s.roll_number, s.department,
+                       r.status AS registration_status,
+                       COALESCE(ea.status, 'Not Marked') AS attendance_status
+                FROM registrations r
+                JOIN events e ON e.id = r.event_id
+                JOIN students s ON s.id = r.student_id
+                LEFT JOIN event_attendance ea ON ea.registration_id = r.id
+                {where_sql}
+                ORDER BY e.event_date DESC, e.title ASC, s.roll_number ASC;
+                """,
+                params,
+            ).fetchall()
+
+            if filters["department"]:
+                event_summary_rows = conn.execute(
+                    f"""
+                    SELECT e.id, e.title, e.category, e.event_date, e.max_participants, e.status,
+                           SUM(CASE WHEN r.status = 'Registered' THEN 1 ELSE 0 END) AS registered_count,
+                           SUM(CASE WHEN r.status = 'Cancelled' THEN 1 ELSE 0 END) AS cancelled_count,
+                           SUM(CASE WHEN r.status = 'Registered' AND ea.status = 'Present' THEN 1 ELSE 0 END) AS present_count,
+                           SUM(CASE WHEN r.status = 'Registered' AND ea.status = 'Absent' THEN 1 ELSE 0 END) AS absent_count
+                    FROM registrations r
+                    JOIN events e ON e.id = r.event_id
+                    JOIN students s ON s.id = r.student_id
+                    LEFT JOIN event_attendance ea ON ea.registration_id = r.id
+                    {where_sql}
+                    GROUP BY e.id
+                    ORDER BY e.event_date DESC, e.title ASC;
+                    """,
+                    params,
+                ).fetchall()
+            else:
+                ev_clauses: list[str] = []
+                ev_params: list[Any] = []
+                if filters["event_id"]:
+                    ev_clauses.append("e.id = ?")
+                    ev_params.append(int(filters["event_id"]))
+                if filters["category"]:
+                    ev_clauses.append("e.category = ?")
+                    ev_params.append(filters["category"])
+                if filters["date_from"]:
+                    ev_clauses.append("e.event_date >= ?")
+                    ev_params.append(filters["date_from"])
+                if filters["date_to"]:
+                    ev_clauses.append("e.event_date <= ?")
+                    ev_params.append(filters["date_to"])
+                ev_where = f"WHERE {' AND '.join(ev_clauses)}" if ev_clauses else ""
+
+                event_summary_rows = conn.execute(
+                    f"""
+                    SELECT e.id, e.title, e.category, e.event_date, e.max_participants, e.status,
+                           COALESCE(SUM(CASE WHEN r.status = 'Registered' THEN 1 ELSE 0 END), 0) AS registered_count,
+                           COALESCE(SUM(CASE WHEN r.status = 'Cancelled' THEN 1 ELSE 0 END), 0) AS cancelled_count,
+                           COALESCE(SUM(CASE WHEN r.status = 'Registered' AND ea.status = 'Present' THEN 1 ELSE 0 END), 0) AS present_count,
+                           COALESCE(SUM(CASE WHEN r.status = 'Registered' AND ea.status = 'Absent' THEN 1 ELSE 0 END), 0) AS absent_count
+                    FROM events e
+                    LEFT JOIN registrations r ON r.event_id = e.id
+                    LEFT JOIN event_attendance ea ON ea.registration_id = r.id
+                    {ev_where}
+                    GROUP BY e.id
+                    ORDER BY e.event_date DESC, e.title ASC;
+                    """,
+                    ev_params,
+                ).fetchall()
+
+            student_summary_rows = conn.execute(
+                f"""
+                SELECT s.id, s.full_name, s.roll_number, s.department, s.year, s.is_active,
+                       SUM(CASE WHEN r.status = 'Registered' THEN 1 ELSE 0 END) AS registered_count,
+                       SUM(CASE WHEN r.status = 'Registered' AND ea.status = 'Present' THEN 1 ELSE 0 END) AS present_count
+                FROM registrations r
+                JOIN events e ON e.id = r.event_id
+                JOIN students s ON s.id = r.student_id
+                LEFT JOIN event_attendance ea ON ea.registration_id = r.id
+                {where_sql}
+                GROUP BY s.id
+                ORDER BY present_count DESC, registered_count DESC, s.roll_number ASC;
+                """,
+                params,
+            ).fetchall()
+
+        event_summaries = []
+        for row in event_summary_rows:
+            item = dict(row)
+            item["status"] = compute_effective_event_status(
+                item["event_date"], item["status"]
+            )
+            item["unmarked_count"] = max(
+                0, item["registered_count"] - item["present_count"] - item["absent_count"]
+            )
+            event_summaries.append(item)
+
+        return render_template(
+            "reports.html",
+            active_nav="reports",
+            filters=filters,
+            categories=EVENT_CATEGORIES,
+            events=[dict(r) for r in all_events],
+            departments=[r["department"] for r in all_departments],
+            records=[dict(r) for r in detail_rows],
+            event_summaries=event_summaries,
+            student_summaries=[dict(r) for r in student_summary_rows],
+        )
+
+    @app.route("/organizer/reports/export")
+    @role_required("organizer")
+    def organizer_reports_export():
+        filters = _extract_report_filters(request.args)
+        where_sql, params = _build_report_where(filters)
+
+        with transaction(app.config["DATABASE"]) as conn:
+            sync_past_events_status(conn)
+            rows = conn.execute(
+                f"""
+                SELECT e.title AS event_title, e.category, e.event_date,
+                       s.full_name AS student_name, s.roll_number, s.department,
+                       r.status AS registration_status,
+                       COALESCE(ea.status, 'Not Marked') AS attendance_status
+                FROM registrations r
+                JOIN events e ON e.id = r.event_id
+                JOIN students s ON s.id = r.student_id
+                LEFT JOIN event_attendance ea ON ea.registration_id = r.id
+                {where_sql}
+                ORDER BY e.event_date DESC, e.title ASC, s.roll_number ASC;
+                """,
+                params,
+            ).fetchall()
+
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow(
+            [
+                "Event Title",
+                "Category",
+                "Event Date",
+                "Student Name",
+                "Roll Number",
+                "Department",
+                "Registration Status",
+                "Attendance Status",
+            ]
+        )
+        for row in rows:
+            writer.writerow(
+                [
+                    _sanitize_csv_cell(row["event_title"]),
+                    _sanitize_csv_cell(row["category"]),
+                    _sanitize_csv_cell(row["event_date"]),
+                    _sanitize_csv_cell(row["student_name"]),
+                    _sanitize_csv_cell(row["roll_number"]),
+                    _sanitize_csv_cell(row["department"]),
+                    _sanitize_csv_cell(row["registration_status"]),
+                    _sanitize_csv_cell(row["attendance_status"]),
+                ]
+            )
+
+        return Response(
+            output.getvalue(),
+            mimetype="text/csv; charset=utf-8",
+            headers={
+                "Content-Disposition": 'attachment; filename="eventra_report.csv"'
+            },
+        )
+
     return app
 
 
