@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+
+{% block title %}{{ event.title }} | Eventra{% endblock %}
+{% block page_title %}Event Details{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2>{{ event.title }}</h2>
+    <p class="page-header-subtitle">Organized by {{ event.organizer_name }}</p>
+  </div>
+  <a href="{{ url_for('student_browse_events') }}" class="btn btn-secondary">Back to Browse Events</a>
+</div>
+
+<section class="card">
+  <div class="actions-row" style="margin-bottom: 16px;">
+    <span class="badge badge-purple">{{ event.category }}</span>
+    {% if event.status == 'Upcoming' %}
+      <span class="badge badge-purple">Upcoming</span>
+    {% elif event.status == 'Completed' %}
+      <span class="badge badge-success">Completed</span>
+    {% else %}
+      <span class="badge badge-danger">Cancelled</span>
+    {% endif %}
+    {% if event.my_registration_id %}
+      <span class="badge badge-success">You are Registered</span>
+    {% endif %}
+  </div>
+
+  <p style="font-size: 0.96rem; margin-bottom: 20px;">{{ event.description }}</p>
+
+  <div class="profile-banner">
+    <div>
+      <div class="profile-item-label">Event Date &amp; Start Time</div>
+      <div class="profile-item-value">{{ event.event_date }} at {{ event.start_time }}</div>
+    </div>
+    <div>
+      <div class="profile-item-label">Venue</div>
+      <div class="profile-item-value">{{ event.venue }}</div>
+    </div>
+    <div>
+      <div class="profile-item-label">Registration Deadline</div>
+      <div class="profile-item-value">{{ event.registration_deadline }}</div>
+    </div>
+    <div>
+      <div class="profile-item-label">Remaining Seats</div>
+      <div class="profile-item-value">{{ event.remaining_seats }} / {{ event.max_participants }}</div>
+    </div>
+  </div>
+
+  <div class="actions-row">
+    {% if event.my_registration_id %}
+      {% if event.status == 'Upcoming' and not event.deadline_passed %}
+        <form method="POST" action="{{ url_for('student_cancel_registration', reg_id=event.my_registration_id) }}" class="inline-form" data-confirm="Cancel your registration for '{{ event.title }}'?">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="next" value="{{ url_for('student_event_detail', event_id=event.id) }}">
+          <button type="submit" class="btn btn-danger-outline">Cancel Registration</button>
+        </form>
+      {% else %}
+        <button type="button" class="btn btn-secondary" disabled>Registration Locked</button>
+      {% endif %}
+    {% elif event.status != 'Upcoming' %}
+      <button type="button" class="btn btn-secondary" disabled>Event {{ event.status }}</button>
+    {% elif event.deadline_passed %}
+      <button type="button" class="btn btn-secondary" disabled>Registration Deadline Passed</button>
+    {% elif event.remaining_seats == 0 %}
+      <button type="button" class="btn btn-secondary" disabled>Seats Full</button>
+    {% else %}
+      <form method="POST" action="{{ url_for('student_register_event', event_id=event.id) }}" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="next" value="{{ url_for('student_event_detail', event_id=event.id) }}">
+        <button type="submit" class="btn btn-primary">Confirm Registration</button>
+      </form>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}
