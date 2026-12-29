@@ -35,7 +35,7 @@
       <div class="swiper-slide">
         <a href="{{ url_for('student_event_detail', event_id=ev.id) }}" class="event-card" style="height: 100%; color: inherit;">
           <div class="event-cover-box" style="height: 140px;">
-            <img src="{{ url_for('static', filename=cover_for_category(ev.category)) }}" alt="{{ ev.title }}" loading="lazy">
+            <img src="{{ event_cover_src(ev) }}" alt="{{ ev.title }}" loading="lazy">
             <div class="event-cover-overlay">
               <span class="badge badge-purple">{{ ev.category }}</span>
               <span style="font-size: 0.78rem; color: #FFFFFF; font-weight: 600;">{{ ev.event_date }}</span>
@@ -122,7 +122,7 @@
       {% for ev in events %}
       <article class="event-card" data-tilt>
         <div class="event-cover-box">
-          <img src="{{ url_for('static', filename=cover_for_category(ev.category)) }}" alt="{{ ev.title }} banner" loading="lazy">
+          <img src="{{ event_cover_src(ev) }}" alt="{{ ev.title }} banner" loading="lazy">
           <div class="event-cover-overlay">
             <div class="actions-row" style="justify-content: space-between;">
               <span class="badge badge-purple">{{ ev.category }}</span>

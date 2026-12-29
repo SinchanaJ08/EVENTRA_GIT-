@@ -104,7 +104,7 @@
                 <div class="swiper-slide">
                   <div class="hero-slide">
                     <div class="hero-slide-media">
-                      <img src="{{ url_for('static', filename=cover_for_category(ev.category)) }}" alt="{{ ev.category }} event stage visual">
+                      <img src="{{ event_cover_src(ev) }}" alt="{{ ev.category }} event cover visual">
                       <div class="event-cover-overlay">
                         <div class="actions-row" style="justify-content: space-between;">
                           <span class="badge badge-purple">{{ ev.category }}</span>
@@ -278,7 +278,7 @@
               <div class="swiper-slide">
                 <article class="event-card" data-tilt style="height: 100%;">
                   <div class="event-cover-box">
-                    <img src="{{ url_for('static', filename=cover_for_category(ev.category)) }}" alt="{{ ev.title }} banner" loading="lazy">
+                    <img src="{{ event_cover_src(ev) }}" alt="{{ ev.title }} banner" loading="lazy">
                     <div class="event-cover-overlay">
                       <div class="actions-row" style="justify-content: space-between;">
                         <span class="badge badge-purple">{{ ev.category }}</span>
