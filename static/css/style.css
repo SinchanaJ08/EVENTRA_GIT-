@@ -1091,3 +1091,17 @@ textarea.form-control {
     margin: 0;
   }
 }
+
+/* ---------- Certificate Seal & Print Accents ---------- */
+
+.certificate-seal {
+  display: inline-block;
+  margin-top: 14px;
+  padding: 6px 16px;
+  border-radius: 999px;
+  border: 1px solid #C4B5FD;
+  background-color: var(--light-purple);
+  color: var(--dark-purple);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
