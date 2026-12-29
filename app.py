@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hmac
 import os
-import re
 import secrets
 from datetime import timedelta
 from functools import wraps
@@ -32,9 +31,13 @@ from database import (
     sync_past_events_status,
     transaction,
 )
-
-USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,50}$")
-ALLOWED_ROLES = ("organizer", "student")
+from validators import (
+    ALLOWED_ROLES,
+    ALLOWED_YEARS,
+    validate_password,
+    validate_student_fields,
+    validate_username,
+)
 
 
 def _resolve_secret_key() -> str:
@@ -258,14 +261,10 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
 
             if len(full_name) < 2 or len(full_name) > 100:
                 errors.append("Full name must be between 2 and 100 characters.")
-            if not USERNAME_RE.match(username):
-                errors.append(
-                    "Username must be 3–50 characters and contain only letters, numbers, dots, underscores, or hyphens."
-                )
-            if len(password) < 8 or len(password) > 128:
-                errors.append("Password must be between 8 and 128 characters.")
-            if password != confirm_password:
-                errors.append("Passwords do not match.")
+            username_err = validate_username(username)
+            if username_err:
+                errors.append(username_err)
+            errors.extend(validate_password(password, confirm_password))
 
             if not errors:
                 password_hash = generate_password_hash(password)
