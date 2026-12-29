@@ -384,6 +384,10 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             def wrapped(*args: Any, **kwargs: Any) -> Any:
                 if g.current_user is None:
                     flash("Please log in to access that page.", "warning")
+                    if required_role == "student":
+                        return redirect(url_for("student_login"))
+                    if required_role == "organizer":
+                        return redirect(url_for("teacher_login"))
                     return redirect(url_for("login"))
                 if g.current_user["role"] != required_role:
                     abort(403)
@@ -760,12 +764,11 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     "Organizer account created successfully. Please log in to continue.",
                     "success",
                 )
-                return redirect(url_for("login"))
+                return redirect(url_for("teacher_login"))
 
         return render_template("setup.html", errors=errors, form_data=form_data)
 
-    @app.route("/login", methods=["GET", "POST"])
-    def login():
+    def _handle_login(locked_role: str | None = None):
         if not _organizer_exists(app.config["DATABASE"]):
             return redirect(url_for("setup"))
 
@@ -775,17 +778,30 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             if "student_dashboard" in app.view_functions:
                 return redirect(url_for("student_dashboard"))
 
-        default_role = request.args.get("role", "organizer").strip()
-        if default_role not in ALLOWED_ROLES:
+        if locked_role == "student":
+            login_mode = "student"
+            default_role = "student"
+        elif locked_role == "organizer":
+            login_mode = "teacher"
             default_role = "organizer"
+        else:
+            login_mode = "unified"
+            default_role = request.args.get("role", "organizer").strip()
+            if default_role not in ALLOWED_ROLES:
+                default_role = "organizer"
+
         form_data = {"username": "", "role": default_role}
         errors: list[str] = []
 
         if request.method == "POST":
             username = request.form.get("username", "").strip()
             password = request.form.get("password", "")
-            role = request.form.get("role", "").strip()
-            form_data = {"username": username, "role": role or "organizer"}
+            role = (
+                locked_role
+                if locked_role is not None
+                else request.form.get("role", "").strip()
+            )
+            form_data = {"username": username, "role": role or default_role}
 
             if not username:
                 errors.append("Username is required.")
@@ -813,7 +829,16 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     or user["is_active"] != 1
                     or not check_password_hash(user["password_hash"], password)
                 ):
-                    errors.append("Invalid username, password, or selected role.")
+                    if locked_role == "student":
+                        errors.append(
+                            "Invalid username, password, or selected role. If you are faculty or staff, use Teacher Login."
+                        )
+                    elif locked_role == "organizer":
+                        errors.append(
+                            "Invalid username, password, or selected role. If you are a student, use Student Login."
+                        )
+                    else:
+                        errors.append("Invalid username, password, or selected role.")
                 else:
                     session.clear()
                     session["_csrf_token"] = secrets.token_hex(32)
@@ -831,12 +856,38 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                         return redirect(url_for("student_browse_events"))
                     return redirect(url_for("index"))
 
-        return render_template("login.html", errors=errors, form_data=form_data)
+        return render_template(
+            "login.html",
+            errors=errors,
+            form_data=form_data,
+            login_mode=login_mode,
+        )
+
+    @app.route("/login", methods=["GET", "POST"])
+    def login():
+        return _handle_login(None)
+
+    @app.route("/student/login", methods=["GET", "POST"])
+    def student_login():
+        return _handle_login("student")
+
+    @app.route("/teacher/login", methods=["GET", "POST"])
+    def teacher_login():
+        return _handle_login("organizer")
+
+    @app.route("/organizer/login")
+    def organizer_login():
+        return redirect(url_for("teacher_login"))
 
     @app.route("/logout", methods=["POST"])
     def logout():
+        logged_out_role = session.get("role")
         session.clear()
         flash("You have been logged out securely.", "info")
+        if logged_out_role == "student":
+            return redirect(url_for("student_login"))
+        if logged_out_role == "organizer":
+            return redirect(url_for("teacher_login"))
         return redirect(url_for("login"))
 
     @app.route("/organizer/dashboard")
