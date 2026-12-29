@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+{% block title %}My Certificates | Eventra{% endblock %}
+{% block page_title %}My Certificates{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2>My Participation Certificates</h2>
+    <p class="page-header-subtitle">Certificates are unlocked automatically once an event is Completed and your attendance is marked Present.</p>
+  </div>
+  <a href="{{ url_for('student_registrations') }}" class="btn btn-secondary">My Registrations</a>
+</div>
+
+<section class="card">
+  {% if certificates %}
+    <div class="table-responsive">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Event Title</th>
+            <th>Category</th>
+            <th>Event Date</th>
+            <th>Venue</th>
+            <th>Organizer</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for cert in certificates %}
+          <tr>
+            <td><strong>{{ cert.title }}</strong></td>
+            <td><span class="badge badge-purple">{{ cert.category }}</span></td>
+            <td>{{ cert.event_date }}</td>
+            <td>{{ cert.venue }}</td>
+            <td>{{ cert.organizer_name }}</td>
+            <td>
+              <a href="{{ url_for('student_certificate_view', reg_id=cert.registration_id) }}" class="btn btn-sm btn-primary">View &amp; Print Certificate</a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="empty-state">
+      <div class="empty-state-title">No certificates earned yet.</div>
+      <p class="empty-state-text">Certificates appear here for Completed events where your attendance is marked Present.</p>
+      <a href="{{ url_for('student_browse_events') }}" class="btn btn-primary">Browse Upcoming Events</a>
+    </div>
+  {% endif %}
+</section>
+{% endblock %}

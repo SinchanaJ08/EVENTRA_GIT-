@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+
+{% block title %}Certificate – {{ cert.event_title }} | Eventra{% endblock %}
+{% block body_class %}certificate-page-body{% endblock %}
+
+{% block layout %}
+<div class="certificate-toolbar no-print">
+  <a href="{{ url_for('student_certificates') }}" class="btn btn-secondary">Back to My Certificates</a>
+  <button type="button" class="btn btn-primary" onclick="window.print()">Print / Save PDF</button>
+</div>
+
+<main class="certificate-sheet" role="main" aria-label="Certificate of Participation">
+  <div class="certificate-inner">
+    <div class="certificate-brand-top">
+      <span class="brand-icon brand-icon-sm" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="3" y="4" width="18" height="18" rx="3"></rect>
+          <line x1="16" y1="2" x2="16" y2="6"></line>
+          <line x1="8" y1="2" x2="8" y2="6"></line>
+          <line x1="3" y1="10" x2="21" y2="10"></line>
+          <path d="M9 16l2 2 4-4"></path>
+        </svg>
+      </span>
+      <span class="brand-name">Eventra</span>
+    </div>
+
+    <div class="certificate-kicker">Smart College Event Management System</div>
+    <h1 class="certificate-heading">Certificate of Participation</h1>
+
+    <p class="certificate-body-copy">This is to certify that</p>
+    <div class="certificate-student-name">{{ cert.student_name }}</div>
+    <div class="certificate-roll">Roll Number: {{ cert.roll_number }} · {{ cert.department }} ({{ cert.year }})</div>
+
+    <p class="certificate-body-copy">
+      actively participated and attended the college event
+    </p>
+
+    <div class="certificate-event-title">{{ cert.event_title }}</div>
+    <p class="certificate-body-copy">
+      held on <strong>{{ cert.event_date }}</strong> at <strong>{{ cert.venue }}</strong>.
+    </p>
+
+    <div class="certificate-seal" aria-hidden="true">Verified Participation · Events made effortless.</div>
+
+    <div class="certificate-signatures">
+      <div class="signature-block">
+        <div class="signature-line">{{ cert.organizer_name }}</div>
+        <div class="signature-caption">Event Organizer</div>
+      </div>
+
+      <div class="signature-block">
+        <div class="signature-line">Eventra Portal</div>
+        <div class="signature-caption">Smart College Event Management System</div>
+      </div>
+    </div>
+  </div>
+</main>
+{% endblock %}
