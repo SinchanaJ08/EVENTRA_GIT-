@@ -4,6 +4,7 @@ document.addEventListener("DOMContentLoaded", function () {
   const sidebar = document.getElementById("appSidebar");
   const backdrop = document.getElementById("sidebarBackdrop");
   const menuBtn = document.getElementById("mobileMenuBtn");
+  const closeBtn = document.getElementById("sidebarCloseBtn");
 
   function setSidebarOpen(isOpen) {
     if (!sidebar || !backdrop || !menuBtn) return;
@@ -16,6 +17,12 @@ document.addEventListener("DOMContentLoaded", function () {
     menuBtn.addEventListener("click", function () {
       const currentlyOpen = sidebar && sidebar.classList.contains("open");
       setSidebarOpen(!currentlyOpen);
+    });
+  }
+
+  if (closeBtn) {
+    closeBtn.addEventListener("click", function () {
+      setSidebarOpen(false);
     });
   }
 
