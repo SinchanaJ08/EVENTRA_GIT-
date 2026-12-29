@@ -581,12 +581,20 @@
     var pill = document.getElementById("eventraLoaderPill");
     var pillText = document.getElementById("eventraLoaderText");
     var safetyTimer = null;
+    var enterTimer = null;
 
     function startLoader(label) {
+      if (enterTimer) {
+        window.clearTimeout(enterTimer);
+        enterTimer = null;
+      }
       if (pillText && label) {
         pillText.textContent = label;
       }
-      if (bar) bar.classList.add("is-loading");
+      if (bar) {
+        bar.classList.remove("is-entering");
+        bar.classList.add("is-loading");
+      }
       if (pill) {
         pill.classList.add("is-visible");
         pill.setAttribute("aria-hidden", "false");
@@ -600,7 +608,14 @@
         window.clearTimeout(safetyTimer);
         safetyTimer = null;
       }
-      if (bar) bar.classList.remove("is-loading");
+      if (enterTimer) {
+        window.clearTimeout(enterTimer);
+        enterTimer = null;
+      }
+      if (bar) {
+        bar.classList.remove("is-loading");
+        bar.classList.remove("is-entering");
+      }
       if (pill) {
         pill.classList.remove("is-visible");
         pill.setAttribute("aria-hidden", "true");
@@ -609,7 +624,13 @@
 
     window.__eventraStartLoader = startLoader;
     window.__eventraStopLoader = stopLoader;
-    stopLoader();
+
+    // Show crisp initial top sweep + pill briefly on page entry, then settle cleanly
+    if (prefersReducedMotion) {
+      stopLoader();
+    } else {
+      enterTimer = window.setTimeout(stopLoader, 540);
+    }
 
     document.addEventListener("click", function (e) {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
@@ -636,8 +657,10 @@
       startLoader("Loading page...");
     });
 
-    window.addEventListener("pageshow", function () {
-      stopLoader();
+    window.addEventListener("pageshow", function (event) {
+      if (event && event.persisted) {
+        stopLoader();
+      }
     });
   }
 
