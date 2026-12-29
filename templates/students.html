@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+
+{% block title %}Students | Eventra{% endblock %}
+{% block page_title %}Students{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2>Student Directory</h2>
+    <p class="page-header-subtitle">Create, search, update, and safely manage student accounts.</p>
+  </div>
+  <a href="{{ url_for('organizer_add_student') }}" class="btn btn-primary">Add Student</a>
+</div>
+
+<section class="card">
+  <form method="GET" action="{{ url_for('organizer_students') }}" class="filter-bar">
+    <div class="filter-item">
+      <label class="form-label" for="searchQuery">Search Students</label>
+      <input
+        type="text"
+        id="searchQuery"
+        name="q"
+        class="form-control"
+        value="{{ search_query }}"
+        placeholder="Search by name, roll number, or department..."
+      >
+    </div>
+    <div class="filter-actions">
+      <button type="submit" class="btn btn-primary">Search</button>
+      {% if search_query %}
+        <a href="{{ url_for('organizer_students') }}" class="btn btn-secondary">Clear</a>
+      {% endif %}
+    </div>
+  </form>
+
+  {% if students %}
+    <div class="table-responsive">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Student ID</th>
+            <th>Name</th>
+            <th>Roll Number</th>
+            <th>Department</th>
+            <th>Year</th>
+            <th>Username</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for student in students %}
+          <tr>
+            <td>#{{ student.id }}</td>
+            <td><strong>{{ student.full_name }}</strong></td>
+            <td><span class="code-pill">{{ student.roll_number }}</span></td>
+            <td>{{ student.department }}</td>
+            <td><span class="badge badge-purple">{{ student.year }}</span></td>
+            <td><span class="code-pill">{{ student.username }}</span></td>
+            <td>
+              <div class="actions-row">
+                <a href="{{ url_for('organizer_edit_student', student_id=student.id) }}" class="btn btn-sm btn-secondary">Edit</a>
+                <form
+                  method="POST"
+                  action="{{ url_for('organizer_delete_student', student_id=student.id) }}"
+                  class="inline-form"
+                  data-confirm="Delete {{ student.full_name }} ({{ student.roll_number }})? If they have event registrations, their account will be deactivated safely while preserving history."
+                >
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button type="submit" class="btn btn-sm btn-danger-outline">Delete</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="empty-state">
+      {% if search_query %}
+        <div class="empty-state-title">No students match "{{ search_query }}".</div>
+        <p class="empty-state-text">Try searching with another name, roll number, or department.</p>
+        <a href="{{ url_for('organizer_students') }}" class="btn btn-secondary">Show All Students</a>
+      {% else %}
+        <div class="empty-state-title">No students have been added yet.</div>
+        <p class="empty-state-text">Add student profiles and login credentials so they can register for college events.</p>
+        <a href="{{ url_for('organizer_add_student') }}" class="btn btn-primary">Add First Student</a>
+      {% endif %}
+    </div>
+  {% endif %}
+</section>
+{% endblock %}
