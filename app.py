@@ -1529,6 +1529,31 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 )
             )
 
+        matching_regs: list[dict[str, Any]] = []
+        if search_query:
+            like_term = f"%{search_query}%"
+            conn = get_db_connection(app.config["DATABASE"])
+            try:
+                rows = conn.execute(
+                    """
+                    SELECT r.id AS registration_id, r.status AS registration_status,
+                           r.registered_at, e.id AS event_id, e.title AS event_title,
+                           e.event_date, s.full_name, s.roll_number, s.department,
+                           s.year, s.is_active AS student_active,
+                           ea.status AS attendance_status
+                    FROM registrations r
+                    JOIN events e ON e.id = r.event_id
+                    JOIN students s ON s.id = r.student_id
+                    LEFT JOIN event_attendance ea ON ea.registration_id = r.id
+                    WHERE s.full_name LIKE ? OR s.roll_number LIKE ?
+                    ORDER BY e.event_date DESC, r.registered_at DESC;
+                    """,
+                    (like_term, like_term),
+                ).fetchall()
+                matching_regs = [dict(r) for r in rows]
+            finally:
+                conn.close()
+
         events_list = []
         for row in events_rows:
             item = dict(row)
@@ -1542,7 +1567,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             active_nav="registrations",
             event=None,
             events=events_list,
-            registrations=[],
+            registrations=matching_regs,
             search_query=search_query,
         )
 
