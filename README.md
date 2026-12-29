@@ -58,9 +58,10 @@ Eventra is a full-stack college event management web application built with **Py
 
 ## Technologies Used
 
-- **Backend:** Python 3, Flask 3.1.3, Werkzeug 3.1.9 (password hashing & WSGI utilities)
-- **Database:** SQLite 3 (parameterized queries, `PRAGMA foreign_keys = ON`, `BEGIN IMMEDIATE` transactions, versioned migrations)
+- **Backend:** Python 3, Flask 3.1.3, Werkzeug 3.1.9 (password hashing & WSGI utilities), Gunicorn 23.0.0
+- **Database:** SQLite 3 locally & Neon PostgreSQL in serverless production (`psycopg 3.3.10`, parameterized queries, FK enforcement, atomic transactions, versioned migrations)
 - **Frontend:** HTML5, Jinja2 templates, CSS3 (consistent purple-and-white design system), Vanilla JavaScript
+- **Cloud Deployment:** Vercel (`vercel.json`, Neon Serverless Postgres) — live at https://eventra-college-events.vercel.app
 
 ---
 
@@ -70,10 +71,13 @@ Eventra is a full-stack college event management web application built with **Py
 Eventra/
 │
 ├── app.py                     # Flask application factory, routes, auth, CSRF, and CSV export
-├── database.py                # SQLite connection, FK enforcement, transactions, and migrations
+├── database.py                # SQLite & Neon PostgreSQL adapter, FK checks, transactions, migrations
 ├── validators.py              # Server-side input validation helpers
 ├── requirements.txt           # Pinned Python dependencies
+├── vercel.json                # Vercel Services Flask web entrypoint configuration
+├── .vercelignore              # Excludes tests, local env/secrets, and slides from Vercel builds
 ├── README.md                  # Project and Git workflow documentation
+├── LICENSE                    # MIT License
 ├── .gitignore                 # Excludes venv, bytecode, local databases, and secrets
 │
 ├── tests/
@@ -138,8 +142,8 @@ Schema upgrades are tracked via `schema_migrations` so existing data is never dr
 ### 1. Clone the repository
 
 ```bash
-git clone <GITHUB_REPO_URL>
-cd Eventra
+git clone https://github.com/SinchanaJ08/EVENTRA_GIT-.git
+cd EVENTRA_GIT-
 ```
 
 ### 2. Create and activate a virtual environment
@@ -238,16 +242,16 @@ python -m unittest discover -s tests -v
 
 ### Repository Connection
 
-- **Local Stable Branch:** `main`
-- **Remote Repository Link:** Connect your GitHub repository URL and push full history and tags using:
+- **Local & Remote Stable Branch:** `main`
+- **GitHub Repository:** https://github.com/SinchanaJ08/EVENTRA_GIT-.git
   ```bash
-  git remote add origin <GITHUB_REPO_URL>
+  git remote add origin https://github.com/SinchanaJ08/EVENTRA_GIT-.git
   git push -u origin main --tags
   ```
 
 ### Branches and Purpose
 
-All development after the initial skeleton commit (`2b7d21d`) occurred on dedicated feature branches, merged into `main` using `git merge --no-ff`, and deleted after verification:
+All development after the initial skeleton commit (`7d3b9ad`) occurred on dedicated feature branches, merged into `main` using `git merge --no-ff`, and deleted after verification:
 
 | Branch | Purpose |
 | :--- | :--- |
@@ -260,36 +264,41 @@ All development after the initial skeleton commit (`2b7d21d`) occurred on dedica
 | `feature/certificates` | Student dashboard metrics, personal certificate eligibility listing, and A4 print certificate view |
 | `feature/reports-csv` | Multi-filter summary/detail reports and filtered CSV download |
 | `feature/testing-and-docs` | Cross-event registration search polish, comprehensive `unittest` suite, responsive sidebar close UX, and README/screenshots |
+| `feature/cloud-hosting`, `feature/vercel-*`, `feature/neon-persistence`, `feature/login-and-performance`, `feature/github-sync` | Gunicorn/ProxyFix cloud config, Vercel Services setup, Neon PostgreSQL dual adapter with thread-local connection pooling, fast role-pill login UX, and GitHub synchronization |
 
 ### Important Commits & Tags
 
 | Ref / Commit | Type | Description |
 | :--- | :--- | :--- |
-| `2b7d21d` | Initial Commit | Initialize Eventra project skeleton, `README.md`, and `.gitignore` on `main` |
-| `95a19cb` | `--no-ff` Merge | Merge `feature/auth-setup` into `main` |
-| `4bf6f80` | `--no-ff` Merge | Merge `feature/student-management` (included `git stash` / `git stash pop` workflow) |
-| `ca53204` | Commit (Reverted) | Temporarily relaxed past event date validation check in `validators.py` |
-| `f8d017d` | `git revert` | Safely reverted `ca53204` without rewriting history to restore past-date validation |
-| `b3cae7d` | `--no-ff` Merge | Merge `feature/event-management` into `main` |
-| `5787df0` (`v0.1`) | `--no-ff` Merge & Tag | First core working milestone tagged **`v0.1`** (auth, students, events, registrations) |
-| `e19f8a3` | `--no-ff` Merge | Merge `feature/event-attendance` into `main` |
-| `b3f5fdd` | Conflict Merge | Merge `feature/certificates` into `main` after resolving real merge conflicts in `app.py` and `static/css/style.css` |
-| `de1cf2c` | `--no-ff` Merge | Merge `feature/reports-csv` into `main` |
-| `3a41b6e` | Test Suite | Add comprehensive `unittest` suite (`tests/test_eventra.py`) |
-| `v1.0` | Release Tag | Final verified release tagged **`v1.0`** on `main` |
+| `7d3b9ad` | Initial Commit | Initialize Eventra project skeleton, `README.md`, and `.gitignore` on `main` |
+| `8fba1b7` | `--no-ff` Merge | Merge `feature/auth-setup` into `main` |
+| `127574b` | `--no-ff` Merge | Merge `feature/student-management` (included `git stash` / `git stash pop` workflow) |
+| `95d65f0` | Commit (Reverted) | Temporarily relaxed past event date validation check in `validators.py` |
+| `731e3a4` | `git revert` | Safely reverted `95d65f0` without rewriting history to restore past-date validation |
+| `c024d1a` | `--no-ff` Merge | Merge `feature/event-management` into `main` |
+| `ee1c774` (`v0.1`) | `--no-ff` Merge & Tag | First core working milestone tagged **`v0.1`** (auth, students, events, registrations) |
+| `d0899b2` | `--no-ff` Merge | Merge `feature/event-attendance` into `main` |
+| `912fa96` | Conflict Merge | Merge `feature/certificates` into `main` after resolving real merge conflicts in `app.py` and `static/css/style.css` |
+| `556e9f1` | `--no-ff` Merge | Merge `feature/reports-csv` into `main` |
+| `2f4dff3` | Test Suite | Add comprehensive `unittest` suite (`tests/test_eventra.py`) |
+| `8e58320` (`v1.0`) | Release Tag | First complete full-stack local release tagged **`v1.0`** on `main` |
+| `afc0f7d` (`v1.1`) | Release Tag | Production WSGI, `/health` endpoint, and Railway config tagged **`v1.1`** |
+| `e0a977e` (`v1.2`) | Release Tag | Vercel Python runtime & deployment configuration tagged **`v1.2`** |
+| `cdeafb7` (`v1.3`) | Release Tag | Shared Neon PostgreSQL adapter for Vercel serverless persistence tagged **`v1.3`** |
+| `729666f` (`v1.4`) | Release Tag | Thread-local Neon connection pooling, single-query KPIs, and role-pill login UX tagged **`v1.4`** |
 
 ### Merge Conflict Resolved
 
-When `feature/certificates` and `feature/event-attendance` were both branched from `v0.1` (`5787df0`), `feature/event-attendance` merged into `main` first (`e19f8a3`). Merging `feature/certificates` into `main` produced genuine content conflicts in two files:
+When `feature/certificates` and `feature/event-attendance` were both branched from `v0.1` (`ee1c774`), `feature/event-attendance` merged into `main` first (`d0899b2`). Merging `feature/certificates` into `main` produced genuine content conflicts in two files:
 1. **`app.py`:** Both branches added new Flask routes directly before `return app` and shared identical event-status mapping logic inside loop blocks.
 2. **`static/css/style.css`:** Both branches appended component-specific styles (`.attendance-summary-bar` and `.certificate-seal`) at the end of the stylesheet immediately after `@media print`.
 
-Both conflicts were resolved manually by preserving the attendance routes and summary styles alongside the student dashboard routes, certificate eligibility routes, and certificate seal styles, followed by `py_compile` checks and automated end-to-end verification before committing merge `b3f5fdd`.
+Both conflicts were resolved manually by preserving the attendance routes and summary styles alongside the student dashboard routes, certificate eligibility routes, and certificate seal styles, followed by `py_compile` checks and automated end-to-end verification before committing merge `912fa96`.
 
 ### Reverted Commit
 
-- **Reverted Commit:** `ca53204` (*Temporarily relax past event date validation check*)
-- **Revert Commit:** `f8d017d` (*Revert "Temporarily relax past event date validation check"*)
+- **Reverted Commit:** `95d65f0` (*Temporarily relax past event date validation check*)
+- **Revert Commit:** `731e3a4` (*Revert "Temporarily relax past event date validation check"*)
 - **Reason:** Creating events with past dates violates Eventra's core scheduling integrity rule ("Event date must not be in the past when creating an event"). The commit was safely undone via `git revert --no-edit` to preserve linear auditability without rewriting branch history.
 
 ### Git Verification Screenshots
