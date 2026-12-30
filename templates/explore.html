@@ -57,11 +57,45 @@
     <section class="card" data-carousel-wrap data-reveal>
       <div class="card-header">
         <h2 class="card-title">Trending &amp; Featured Highlights</h2>
+        {% if trending_events|length > 1 %}
         <div class="actions-row">
           <button type="button" class="btn btn-sm btn-secondary" data-carousel-prev aria-label="Previous trending slide">&larr;</button>
           <button type="button" class="btn btn-sm btn-secondary" data-carousel-next aria-label="Next trending slide">&rarr;</button>
         </div>
+        {% endif %}
       </div>
+      {% if trending_events|length == 1 %}
+        {% set ev = trending_events[0] %}
+        <article class="single-featured-spotlight">
+          <div class="spotlight-media">
+            <img src="{{ event_cover_src(ev) }}" alt="{{ ev.title }}">
+            <div class="event-cover-overlay">
+              <div class="actions-row" style="justify-content: space-between;">
+                <span class="badge badge-purple">{{ ev.category }}</span>
+                <span class="badge {{ 'badge-warning' if ev.remaining_seats == 0 else 'badge-success' }}">{{ ev.remaining_seats }} Seats Left</span>
+              </div>
+              <span style="font-size: 0.8rem; color: #FFFFFF; font-weight: 600;">{{ ev.event_date }} · {{ ev.start_time }}</span>
+            </div>
+          </div>
+          <div class="spotlight-body">
+            <div>
+              <h3 style="font-size: 1.35rem; margin-bottom: 8px;">{{ ev.title }}</h3>
+              <p style="color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 14px;">
+                {{ ev.description[:220] }}{% if ev.description|length > 220 %}...{% endif %}
+              </p>
+              <div class="spotlight-meta-grid">
+                <div><strong>Venue:</strong> {{ ev.venue }}</div>
+                <div><strong>Organized by:</strong> {{ ev.organizer_name }}</div>
+                <div><strong>Booked:</strong> {{ ev.registered_count }} / {{ ev.max_participants }}</div>
+                <div><strong>Deadline:</strong> {{ ev.registration_deadline }}</div>
+              </div>
+            </div>
+            <div class="actions-row" style="margin-top: 16px;">
+              <a href="{{ url_for('public_event_detail', event_id=ev.id) }}" class="btn btn-primary btn-sm">View Event &amp; Book Seat &rarr;</a>
+            </div>
+          </div>
+        </article>
+      {% else %}
       <div class="swiper" data-swiper="carousel">
         <div class="swiper-wrapper">
           {% for ev in trending_events %}
@@ -84,6 +118,7 @@
         </div>
         <div class="swiper-pagination" style="position: static; margin-top: 14px;"></div>
       </div>
+      {% endif %}
     </section>
     {% endif %}
 
@@ -207,6 +242,11 @@
           {% else %}
             <a href="{{ url_for('teacher_login') }}" class="btn btn-primary">Teacher / Organizer Login</a>
           {% endif %}
+          <div class="actions-row" style="justify-content: center; margin-top: 16px;">
+            {% for cat in categories %}
+              <a href="{{ url_for('public_explore', category=cat) }}" class="category-tag-chip">{{ cat }}</a>
+            {% endfor %}
+          </div>
         </div>
       {% endif %}
     </section>

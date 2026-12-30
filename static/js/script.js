@@ -813,9 +813,10 @@
       var nextBtn = wrap ? wrap.querySelector("[data-carousel-next]") : null;
       var prevBtn = wrap ? wrap.querySelector("[data-carousel-prev]") : null;
       var pag = el.querySelector(".swiper-pagination");
+      var slideCount = el.querySelectorAll(".swiper-slide").length;
 
       new window.Swiper(el, {
-        slidesPerView: 1.08,
+        slidesPerView: slideCount <= 1 ? 1 : 1.08,
         spaceBetween: 16,
         grabCursor: true,
         keyboard: { enabled: true },
@@ -823,8 +824,8 @@
         navigation:
           nextBtn && prevBtn ? { nextEl: nextBtn, prevEl: prevBtn } : false,
         breakpoints: {
-          640: { slidesPerView: 2, spaceBetween: 18 },
-          1040: { slidesPerView: 3, spaceBetween: 20 },
+          640: { slidesPerView: Math.min(slideCount || 1, 2), spaceBetween: 18 },
+          1040: { slidesPerView: Math.min(slideCount || 1, 3), spaceBetween: 20 },
         },
       });
     });
