@@ -107,7 +107,7 @@ def cover_for_category(category: str) -> str:
 def event_cover_src(event: Any) -> str:
     """Resolve the active cover URL (uploaded image, custom URL, or category fallback)."""
     if isinstance(event, str):
-        return url_for("static", filename=cover_for_category(event), v="2.7")
+        return url_for("static", filename=cover_for_category(event), v="2.8")
     cover_hash = event.get("cover_hash") if hasattr(event, "get") else None
     event_id = event.get("id") if hasattr(event, "get") else None
     if cover_hash and event_id:
@@ -116,14 +116,14 @@ def event_cover_src(event: Any) -> str:
     if cover_url:
         return cover_url
     category = event.get("category", "Other") if hasattr(event, "get") else "Other"
-    return url_for("static", filename=cover_for_category(category), v="2.7")
+    return url_for("static", filename=cover_for_category(category), v="2.8")
 
 
 def gallery_for_event(event: Any) -> list[dict[str, str]]:
     """Return ordered cover + venue gallery slides for an event detail carousel."""
     if isinstance(event, str):
         category = event
-        primary = url_for("static", filename=cover_for_category(category))
+        primary = url_for("static", filename=cover_for_category(category), v="2.8")
         has_custom = False
     else:
         category = event.get("category", "Other") if hasattr(event, "get") else "Other"
@@ -138,11 +138,11 @@ def gallery_for_event(event: Any) -> list[dict[str, str]]:
             "label": "Event Cover" if has_custom else f"{category} Highlight",
         },
         {
-            "src": url_for("static", filename="images/covers/stage-wide.jpg"),
+            "src": url_for("static", filename="images/covers/stage-wide.jpg", v="2.8"),
             "label": "Main Stage & Seating",
         },
         {
-            "src": url_for("static", filename="images/covers/campus-night.jpg"),
+            "src": url_for("static", filename="images/covers/campus-night.jpg", v="2.8"),
             "label": "Campus Venue & Pavilion",
         },
     ]

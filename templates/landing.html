@@ -139,7 +139,7 @@
                 <div class="swiper-slide">
                   <div class="hero-slide">
                     <div class="hero-slide-media">
-                      <img src="{{ url_for('static', filename='images/covers/stage-wide.jpg') }}" alt="Eventra auditorium stage">
+                      <img src="{{ url_for('static', filename='images/covers/stage-wide.jpg', v='2.8') }}" alt="Eventra auditorium stage">
                       <div class="event-cover-overlay">
                         <span class="badge badge-purple">Live Campus Engine</span>
                         <span style="font-size: 0.8rem; color: var(--accent-glow);">Zero Demo Data · Real DB Powered</span>
@@ -159,7 +159,7 @@
                 <div class="swiper-slide">
                   <div class="hero-slide">
                     <div class="hero-slide-media">
-                      <img src="{{ url_for('static', filename='images/covers/campus-night.jpg') }}" alt="Campus pavilion night atmosphere">
+                      <img src="{{ url_for('static', filename='images/covers/campus-night.jpg', v='2.8') }}" alt="Campus pavilion night atmosphere">
                       <div class="event-cover-overlay">
                         <span class="badge badge-purple">Atomic Verification</span>
                         <span style="font-size: 0.8rem; color: var(--accent-glow);">Attendance &amp; A4 Certificates</span>
@@ -242,9 +242,9 @@
         <div class="category-grid">
           {% for cat in categories_summary %}
           <a href="{{ url_for('public_explore', category=cat.name) }}" class="category-tile" data-tilt data-reveal data-reveal-delay="{{ loop.index0 * 70 }}">
-            <img src="{{ url_for('static', filename=cat.cover, v='2.7') }}" alt="{{ cat.name }} campus events cover" class="category-tile-bg" loading="lazy">
-            <div class="category-tile-scrim"></div>
-            <div class="category-tile-content">
+            <div class="category-tile-media">
+              <img src="{{ url_for('static', filename=cat.cover, v='2.8') }}" alt="{{ cat.name }} campus events cover" class="category-tile-bg" loading="lazy">
+              <div class="category-tile-scrim"></div>
               <div class="category-tile-top">
                 <span class="category-icon-chip" aria-hidden="true">
                   {% if cat.icon == 'code' %}
@@ -263,7 +263,9 @@
                   {{ cat.upcoming_count }} Upcoming
                 </span>
               </div>
+            </div>
 
+            <div class="category-tile-content">
               <div class="category-tile-body">
                 <h3>{{ cat.name }}</h3>
                 <p class="category-tile-desc">{{ cat.description }}</p>

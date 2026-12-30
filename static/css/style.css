@@ -1879,11 +1879,12 @@ textarea.form-control {
   overflow: hidden;
   border: 1px solid var(--border-subtle);
   background: var(--bg-card-glass);
-  min-height: 245px;
+  backdrop-filter: blur(16px);
   display: flex;
   flex-direction: column;
-  padding: 20px;
+  padding: 0;
   color: var(--text-primary);
+  box-shadow: var(--shadow-sm);
   transition: transform 0.24s ease, border-color 0.24s ease, box-shadow 0.24s ease;
 }
 
@@ -1895,8 +1896,16 @@ textarea.form-control {
 .category-tile:hover {
   transform: translateY(-4px);
   border-color: var(--border-glow);
-  box-shadow: var(--shadow-glow);
+  box-shadow: var(--shadow-md), var(--shadow-glow);
   color: var(--text-primary);
+}
+
+.category-tile-media {
+  position: relative;
+  height: 152px;
+  width: 100%;
+  overflow: hidden;
+  background: var(--bg-secondary);
 }
 
 .category-tile-bg {
@@ -1905,15 +1914,13 @@ textarea.form-control {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  opacity: 0.78;
-  filter: brightness(1.2) saturate(1.15);
-  transition: transform 0.5s ease, opacity 0.25s ease, filter 0.25s ease;
+  opacity: 0.96;
+  transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1), filter 0.25s ease;
 }
 
 .category-tile:hover .category-tile-bg {
-  transform: scale(1.07);
-  opacity: 0.92;
-  filter: brightness(1.28) saturate(1.2);
+  transform: scale(1.06);
+  filter: brightness(1.08);
 }
 
 .category-tile-scrim {
@@ -1921,9 +1928,9 @@ textarea.form-control {
   inset: 0;
   background: linear-gradient(
     180deg,
-    rgba(9, 7, 17, 0.22) 0%,
-    rgba(13, 9, 25, 0.68) 46%,
-    rgba(9, 7, 17, 0.94) 100%
+    rgba(9, 7, 17, 0.25) 0%,
+    rgba(9, 7, 17, 0.1) 50%,
+    rgba(25, 19, 42, 0.92) 100%
   );
 }
 
@@ -1934,14 +1941,18 @@ textarea.form-control {
   flex-direction: column;
   justify-content: space-between;
   flex: 1;
-  gap: 16px;
+  gap: 14px;
+  padding: 16px 20px 18px;
 }
 
 .category-tile-top {
+  position: relative;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  padding: 14px 16px;
 }
 
 .category-icon-chip {
@@ -1951,9 +1962,14 @@ textarea.form-control {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: rgba(17, 13, 32, 0.72);
-  border: 1px solid rgba(177, 138, 255, 0.35);
-  color: var(--accent-glow);
+  background: rgba(17, 13, 32, 0.84);
+  border: 1px solid rgba(177, 138, 255, 0.45);
+  color: #FFFFFF;
+  backdrop-filter: blur(10px);
+}
+
+.category-tile-top .badge {
+  background: rgba(17, 13, 32, 0.86);
   backdrop-filter: blur(10px);
 }
 
@@ -2087,8 +2103,11 @@ textarea.form-control {
   .category-tile:nth-child(4),
   .category-tile:nth-child(5) {
     grid-column: span 1;
-    min-height: 215px;
-    padding: 18px;
+    padding: 0;
+  }
+
+  .category-tile-media {
+    height: 145px;
   }
 
   .spotlight-meta-grid {
