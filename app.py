@@ -960,7 +960,10 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
 
         return render_template("setup.html", errors=errors, form_data=form_data)
 
-    def _handle_login(locked_role: str | None = None):
+    def _handle_login(
+        locked_role: str | None = None,
+        portal_mode: str | None = None,
+    ):
         if not _organizer_exists(app.config["DATABASE"]):
             return redirect(url_for("setup"))
 
@@ -970,7 +973,10 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             if "student_dashboard" in app.view_functions:
                 return redirect(url_for("student_dashboard"))
 
-        if locked_role == "student":
+        if portal_mode in ("student", "teacher", "admin"):
+            login_mode = portal_mode
+            default_role = "student" if portal_mode == "student" else "organizer"
+        elif locked_role == "student":
             login_mode = "student"
             default_role = "student"
         elif locked_role == "organizer":
@@ -1023,7 +1029,11 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 ):
                     if locked_role == "student":
                         errors.append(
-                            "Invalid username, password, or selected role. If you are faculty or staff, use Teacher Login."
+                            "Invalid username, password, or selected role. If you are faculty or admin, use Teacher Login or Admin Login."
+                        )
+                    elif login_mode == "admin":
+                        errors.append(
+                            "Invalid Admin login ID or password. If you are a student, use Student Login."
                         )
                     elif locked_role == "organizer":
                         errors.append(
@@ -1039,6 +1049,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                     session["username"] = user["username"]
                     session["role"] = user["role"]
                     session["full_name"] = user["full_name"]
+                    session["login_portal"] = login_mode
                     flash("Logged in successfully.", "success")
                     if user["role"] == "organizer":
                         return redirect(url_for("organizer_dashboard"))
@@ -1188,7 +1199,11 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
 
     @app.route("/teacher/login", methods=["GET", "POST"])
     def teacher_login():
-        return _handle_login("organizer")
+        return _handle_login("organizer", "teacher")
+
+    @app.route("/admin/login", methods=["GET", "POST"])
+    def admin_login():
+        return _handle_login("organizer", "admin")
 
     @app.route("/organizer/login")
     def organizer_login():
@@ -1270,10 +1285,13 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     @app.route("/logout", methods=["POST"])
     def logout():
         logged_out_role = session.get("role")
+        logged_out_portal = session.get("login_portal")
         session.clear()
         flash("You have been logged out securely.", "info")
         if logged_out_role == "student":
             return redirect(url_for("student_login"))
+        if logged_out_portal == "admin":
+            return redirect(url_for("admin_login"))
         if logged_out_role == "organizer":
             return redirect(url_for("teacher_login"))
         return redirect(url_for("login"))
