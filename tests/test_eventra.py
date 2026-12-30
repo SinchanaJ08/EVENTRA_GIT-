@@ -791,7 +791,7 @@ class EventraTestCase(unittest.TestCase):
         self.assertEqual(r_alias.status_code, 302)
         self.assertIn("/teacher/login", r_alias.headers["Location"])
 
-        # Landing page exposes top navigation actions (Explore, Create Account, Student Login, Teacher Login) + loader hooks
+        # Landing page exposes top navigation actions (Explore, Create Account, Student Login, Teacher Login, Admin Login) + loader hooks
         landing = teacher_client.get("/")
         self.assertEqual(landing.status_code, 200)
         self.assertIn(b"landing-top-actions", landing.data)
@@ -799,6 +799,7 @@ class EventraTestCase(unittest.TestCase):
         self.assertIn(b"/register", landing.data)
         self.assertIn(b"/student/login", landing.data)
         self.assertIn(b"/teacher/login", landing.data)
+        self.assertIn(b"/admin/login", landing.data)
         self.assertIn(b"scrollProgressBar", landing.data)
         self.assertIn(b"appPreloader", landing.data)
         self.assertIn(b"routeLoaderBar", landing.data)
@@ -952,11 +953,28 @@ class EventraTestCase(unittest.TestCase):
         self.assertIn(b"Kavya Nair", s_login.data)
         self.assertEqual(stu.get("/organizer/coordinators").status_code, 403)
 
-        # Admin signs in with email-style ID & creates a second coordinator
+        # Admin portal (/admin/login) signs in organizer accounts, blocks students, and returns to /admin/login on logout
+        adm_client = self.app.test_client()
+        adm_page = adm_client.get("/admin/login")
+        self.assertEqual(adm_page.status_code, 200)
+        self.assertIn(b"Admin Portal Login", adm_page.data)
+        adm_csrf = extract_csrf(adm_page.data)
+        adm_bad = adm_client.post(
+            "/admin/login",
+            data={
+                "csrf_token": adm_csrf,
+                "username": "kavya@eventra.in",
+                "password": "StudentPass123",
+            },
+            follow_redirects=True,
+        )
+        self.assertIn(b"Invalid Admin login ID or password", adm_bad.data)
+
+        # Admin signs in with email-style ID via /admin/login & creates a second coordinator
         admin = self.app.test_client()
-        a_csrf = extract_csrf(admin.get("/teacher/login").data)
+        a_csrf = extract_csrf(admin.get("/admin/login").data)
         a_login = admin.post(
-            "/teacher/login",
+            "/admin/login",
             data={
                 "csrf_token": a_csrf,
                 "username": "Sinchanaj@eventra.in",
@@ -982,6 +1000,14 @@ class EventraTestCase(unittest.TestCase):
         )
         self.assertEqual(coord_post.status_code, 200)
         self.assertIn(b"harish@eventra.in", coord_post.data)
+
+        admin_logout = admin.post(
+            "/logout",
+            data={"csrf_token": extract_csrf(coord_post.data)},
+            follow_redirects=False,
+        )
+        self.assertEqual(admin_logout.status_code, 302)
+        self.assertIn("/admin/login", admin_logout.headers["Location"])
 
     def test_09_custom_event_cover_upload_url_and_security(self) -> None:
         self._setup_organizer(full_name="Sinchana J", username="Sinchanaj@eventra.in")
