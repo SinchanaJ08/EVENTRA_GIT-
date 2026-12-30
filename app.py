@@ -65,6 +65,39 @@ COVER_BY_CATEGORY = {
     "Other": "images/covers/other.jpg",
 }
 
+CATEGORY_DETAILS: dict[str, dict[str, Any]] = {
+    "Technical": {
+        "tagline": "Hackathons, Coding Marathons & AI Summits",
+        "description": "Competitive coding contests, robotics showcases, open-source sprints, and flagship campus tech symposiums.",
+        "highlights": ["Hackathons", "AI & Robotics", "Code Contests"],
+        "icon": "code",
+    },
+    "Cultural": {
+        "tagline": "Music Nights, Dance Crews & Fine Arts",
+        "description": "Annual cultural fests, live stage concerts, theatre performances, photography expos, and literary evenings.",
+        "highlights": ["Stage Fest", "Live Music", "Dance & Arts"],
+        "icon": "sparkles",
+    },
+    "Sports": {
+        "tagline": "Inter-College Cups, Athletics & Esports",
+        "description": "Campus cricket leagues, football knockouts, badminton opens, track meets, and collegiate gaming arenas.",
+        "highlights": ["Cricket & Football", "Badminton", "Esports"],
+        "icon": "trophy",
+    },
+    "Workshop": {
+        "tagline": "Hands-On Labs, Security & Bootcamps",
+        "description": "Practical mentor-led studio sessions on Linux, cybersecurity, cloud engineering, and UI/UX prototyping.",
+        "highlights": ["Cybersecurity", "Cloud & Dev", "Design Labs"],
+        "icon": "wrench",
+    },
+    "Other": {
+        "tagline": "Keynote Talks, Club Drives & Community",
+        "description": "Guest alumni panels, club orientations, entrepreneurship firesides, and campus community initiatives.",
+        "highlights": ["Guest Talks", "Campus Clubs", "Community"],
+        "icon": "compass",
+    },
+}
+
 
 def cover_for_category(category: str) -> str:
     """Return relative static image path for an event category cover."""
@@ -74,7 +107,7 @@ def cover_for_category(category: str) -> str:
 def event_cover_src(event: Any) -> str:
     """Resolve the active cover URL (uploaded image, custom URL, or category fallback)."""
     if isinstance(event, str):
-        return url_for("static", filename=cover_for_category(event))
+        return url_for("static", filename=cover_for_category(event), v="2.7")
     cover_hash = event.get("cover_hash") if hasattr(event, "get") else None
     event_id = event.get("id") if hasattr(event, "get") else None
     if cover_hash and event_id:
@@ -83,7 +116,7 @@ def event_cover_src(event: Any) -> str:
     if cover_url:
         return cover_url
     category = event.get("category", "Other") if hasattr(event, "get") else "Other"
-    return url_for("static", filename=cover_for_category(category))
+    return url_for("static", filename=cover_for_category(category), v="2.7")
 
 
 def gallery_for_event(event: Any) -> list[dict[str, str]]:
@@ -601,15 +634,6 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
                 """
             ).fetchall()
             cat_map = {r["category"]: dict(r) for r in cat_rows}
-            categories_summary = [
-                {
-                    "name": cat,
-                    "total_count": cat_map.get(cat, {}).get("total_count", 0),
-                    "upcoming_count": cat_map.get(cat, {}).get("upcoming_count", 0),
-                    "cover": cover_for_category(cat),
-                }
-                for cat in EVENT_CATEGORIES
-            ]
 
             upcoming_rows = conn.execute(
                 """
@@ -632,6 +656,28 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             ).fetchall()
         finally:
             conn.close()
+
+        next_by_cat: dict[str, str] = {}
+        for row in upcoming_rows:
+            if row["category"] not in next_by_cat:
+                next_by_cat[row["category"]] = row["title"]
+
+        categories_summary = []
+        for cat in EVENT_CATEGORIES:
+            meta = CATEGORY_DETAILS.get(cat, {})
+            categories_summary.append(
+                {
+                    "name": cat,
+                    "total_count": cat_map.get(cat, {}).get("total_count", 0),
+                    "upcoming_count": cat_map.get(cat, {}).get("upcoming_count", 0),
+                    "cover": cover_for_category(cat),
+                    "tagline": meta.get("tagline", ""),
+                    "description": meta.get("description", ""),
+                    "highlights": meta.get("highlights", []),
+                    "icon": meta.get("icon", "compass"),
+                    "featured_title": next_by_cat.get(cat, ""),
+                }
+            )
 
         featured_events = []
         for row in upcoming_rows:
