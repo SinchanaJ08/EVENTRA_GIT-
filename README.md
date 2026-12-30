@@ -21,6 +21,7 @@ Eventra is a full-stack college event management web application built with **Py
 - [Security Considerations](#security-considerations)
 - [Testing](#testing)
 - [Git Workflow](#git-workflow)
+- [Contributors](#contributors)
 
 ---
 
@@ -251,7 +252,7 @@ python -m unittest discover -s tests -v
 
 ### Branches and Purpose
 
-All development after the initial skeleton commit (`7d3b9ad`) occurred on dedicated feature branches, merged into `main` using `git merge --no-ff`, and deleted after verification:
+All development after the initial skeleton commit (`983841a`) occurred on dedicated feature branches, merged into `main` using `git merge --no-ff`, and deleted after verification:
 
 | Branch | Purpose |
 | :--- | :--- |
@@ -270,35 +271,37 @@ All development after the initial skeleton commit (`7d3b9ad`) occurred on dedica
 
 | Ref / Commit | Type | Description |
 | :--- | :--- | :--- |
-| `7d3b9ad` | Initial Commit | Initialize Eventra project skeleton, `README.md`, and `.gitignore` on `main` |
-| `8fba1b7` | `--no-ff` Merge | Merge `feature/auth-setup` into `main` |
-| `127574b` | `--no-ff` Merge | Merge `feature/student-management` (included `git stash` / `git stash pop` workflow) |
-| `95d65f0` | Commit (Reverted) | Temporarily relaxed past event date validation check in `validators.py` |
-| `731e3a4` | `git revert` | Safely reverted `95d65f0` without rewriting history to restore past-date validation |
-| `c024d1a` | `--no-ff` Merge | Merge `feature/event-management` into `main` |
-| `ee1c774` (`v0.1`) | `--no-ff` Merge & Tag | First core working milestone tagged **`v0.1`** (auth, students, events, registrations) |
-| `d0899b2` | `--no-ff` Merge | Merge `feature/event-attendance` into `main` |
-| `912fa96` | Conflict Merge | Merge `feature/certificates` into `main` after resolving real merge conflicts in `app.py` and `static/css/style.css` |
-| `556e9f1` | `--no-ff` Merge | Merge `feature/reports-csv` into `main` |
-| `2f4dff3` | Test Suite | Add comprehensive `unittest` suite (`tests/test_eventra.py`) |
-| `8e58320` (`v1.0`) | Release Tag | First complete full-stack local release tagged **`v1.0`** on `main` |
-| `afc0f7d` (`v1.1`) | Release Tag | Production WSGI, `/health` endpoint, and Railway config tagged **`v1.1`** |
-| `e0a977e` (`v1.2`) | Release Tag | Vercel Python runtime & deployment configuration tagged **`v1.2`** |
-| `cdeafb7` (`v1.3`) | Release Tag | Shared Neon PostgreSQL adapter for Vercel serverless persistence tagged **`v1.3`** |
-| `729666f` (`v1.4`) | Release Tag | Thread-local Neon connection pooling, single-query KPIs, and role-pill login UX tagged **`v1.4`** |
+| `e3c8a98` | Repository Root | Initial commit (`LICENSE` and repository README) |
+| `983841a` | Skeleton Commit | Initialize Eventra project skeleton, `README.md`, and `.gitignore` on `main` |
+| `9e390a6` | `--no-ff` Merge | Merge `feature/auth-setup` into `main` |
+| `5e05149` | `--no-ff` Merge | Merge `feature/student-management` (included `git stash` / `git stash pop` workflow) |
+| `c20b331` | Commit (Reverted) | Temporarily relaxed past event date validation check in `validators.py` |
+| `62a79e1` | `git revert` | Safely reverted `c20b331` without rewriting history to restore past-date validation |
+| `c933b5e` | `--no-ff` Merge | Merge `feature/event-management` into `main` |
+| `fa8b4ed` (`v0.1`) | `--no-ff` Merge & Tag | First core working milestone tagged **`v0.1`** (auth, students, events, registrations) |
+| `b6573f0` | `--no-ff` Merge | Merge `feature/event-attendance` into `main` |
+| `27f3cea` | Conflict Merge | Merge `feature/certificates` into `main` after resolving real merge conflicts in `app.py` and `static/css/style.css` |
+| `ebde0c1` | `--no-ff` Merge | Merge `feature/reports-csv` into `main` |
+| `e408ee6` | Test Suite | Add comprehensive `unittest` suite (`tests/test_eventra.py`) |
+| `888ed1b` (`v1.0`) | Release Tag | First complete full-stack local release tagged **`v1.0`** on `main` |
+| `fb288d4` (`v1.1`) | Release Tag | Production WSGI, `/health` endpoint, and Railway config tagged **`v1.1`** |
+| `8c0bbe6` (`v1.2`) | Release Tag | Vercel Python runtime & deployment configuration tagged **`v1.2`** |
+| `043e3c0` (`v1.3`) | Release Tag | Shared Neon PostgreSQL adapter for Vercel serverless persistence tagged **`v1.3`** |
+| `89cbbb3` (`v1.4`) | Release Tag | Thread-local Neon connection pooling, single-query KPIs, and role-pill login UX tagged **`v1.4`** |
+| `e384a21` (`v2.10`) | Release Tag | Dedicated Admin Login portal, top navbar actions, cover photography, and UI polish tagged **`v2.10`** |
 
 ### Merge Conflict Resolved
 
-When `feature/certificates` and `feature/event-attendance` were both branched from `v0.1` (`ee1c774`), `feature/event-attendance` merged into `main` first (`d0899b2`). Merging `feature/certificates` into `main` produced genuine content conflicts in two files:
+When `feature/certificates` and `feature/event-attendance` were both branched from `v0.1` (`fa8b4ed`), `feature/event-attendance` merged into `main` first (`b6573f0`). Merging `feature/certificates` into `main` produced genuine content conflicts in two files:
 1. **`app.py`:** Both branches added new Flask routes directly before `return app` and shared identical event-status mapping logic inside loop blocks.
 2. **`static/css/style.css`:** Both branches appended component-specific styles (`.attendance-summary-bar` and `.certificate-seal`) at the end of the stylesheet immediately after `@media print`.
 
-Both conflicts were resolved manually by preserving the attendance routes and summary styles alongside the student dashboard routes, certificate eligibility routes, and certificate seal styles, followed by `py_compile` checks and automated end-to-end verification before committing merge `912fa96`.
+Both conflicts were resolved manually by preserving the attendance routes and summary styles alongside the student dashboard routes, certificate eligibility routes, and certificate seal styles, followed by `py_compile` checks and automated end-to-end verification before committing merge `27f3cea`.
 
 ### Reverted Commit
 
-- **Reverted Commit:** `95d65f0` (*Temporarily relax past event date validation check*)
-- **Revert Commit:** `731e3a4` (*Revert "Temporarily relax past event date validation check"*)
+- **Reverted Commit:** `c20b331` (*Temporarily relax past event date validation check*)
+- **Revert Commit:** `62a79e1` (*Revert "Temporarily relax past event date validation check"*)
 - **Reason:** Creating events with past dates violates Eventra's core scheduling integrity rule ("Event date must not be in the past when creating an event"). The commit was safely undone via `git revert --no-edit` to preserve linear auditability without rewriting branch history.
 
 ### Git Verification Screenshots
@@ -310,3 +313,9 @@ Both conflicts were resolved manually by preserving the attendance routes and su
 #### `git status`
 
 ![Git Status](static/images/git_status.png)
+
+---
+
+## Contributors
+
+- **SinchanaJ08** ([@SinchanaJ08](https://github.com/SinchanaJ08))
