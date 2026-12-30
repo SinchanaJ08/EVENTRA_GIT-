@@ -21,20 +21,23 @@
       </a>
 
       <nav class="landing-nav-links" aria-label="Landing navigation">
-        <a href="{{ url_for('public_explore') }}">Explore Events</a>
         <a href="#categories">Categories</a>
         <a href="#trending">Trending</a>
         <a href="#why-eventra">Platform</a>
       </nav>
 
-      <div class="actions-row">
+      <div class="actions-row landing-top-actions">
         {% if setup_required %}
+          <a href="{{ url_for('public_explore') }}" class="btn btn-secondary btn-sm">Explore</a>
           <a href="{{ url_for('setup') }}" class="btn btn-primary btn-sm">Initial Organizer Setup</a>
         {% elif current_user %}
+          <a href="{{ url_for('public_explore') }}" class="btn btn-secondary btn-sm">Explore</a>
           <a href="{{ url_for('organizer_dashboard') if current_user.role == 'organizer' else url_for('student_dashboard') }}" class="btn btn-primary btn-sm">
             Open {{ current_user.role|capitalize }} Portal
           </a>
         {% else %}
+          <a href="{{ url_for('public_explore') }}" class="btn btn-secondary btn-sm">Explore</a>
+          <a href="{{ url_for('student_register') }}" class="btn btn-light-purple btn-sm">Create Account</a>
           <a href="{{ url_for('student_login') }}" class="btn btn-secondary btn-sm">Student Login</a>
           <a href="{{ url_for('teacher_login') }}" class="btn btn-primary btn-sm">Teacher Login</a>
         {% endif %}

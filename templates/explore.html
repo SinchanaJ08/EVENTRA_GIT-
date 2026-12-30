@@ -24,14 +24,17 @@
         <a href="{{ url_for('public_explore', sort='recent') }}">Recently Added</a>
       </nav>
 
-      <div class="actions-row">
+      <div class="actions-row landing-top-actions">
         {% if current_user %}
+          <a href="{{ url_for('index') }}" class="btn btn-secondary btn-sm">Home</a>
           <a href="{{ url_for('organizer_dashboard') if current_user.role == 'organizer' else url_for('student_browse_events') }}" class="btn btn-primary btn-sm">
             My Portal
           </a>
         {% elif setup_required %}
+          <a href="{{ url_for('index') }}" class="btn btn-secondary btn-sm">Home</a>
           <a href="{{ url_for('setup') }}" class="btn btn-primary btn-sm">Initial Setup</a>
         {% else %}
+          <a href="{{ url_for('index') }}" class="btn btn-secondary btn-sm">Home</a>
           <a href="{{ url_for('student_register') }}" class="btn btn-light-purple btn-sm">Create Account</a>
           <a href="{{ url_for('student_login') }}" class="btn btn-secondary btn-sm">Student Login</a>
           <a href="{{ url_for('teacher_login') }}" class="btn btn-primary btn-sm">Teacher Login</a>

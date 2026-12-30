@@ -2446,6 +2446,25 @@ textarea.form-control {
   .landing-nav-links {
     display: none;
   }
+
+  .landing-nav-inner {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 12px 0;
+  }
+
+  .landing-top-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+    gap: 8px;
+  }
+
+  .landing-top-actions .btn {
+    width: 100%;
+    justify-content: center;
+    text-align: center;
+  }
 }
 
 @media (max-width: 820px) {
