@@ -791,9 +791,12 @@ class EventraTestCase(unittest.TestCase):
         self.assertEqual(r_alias.status_code, 302)
         self.assertIn("/teacher/login", r_alias.headers["Location"])
 
-        # Landing page exposes Student Login, Teacher Login, scroll progress & loader hooks
+        # Landing page exposes top navigation actions (Explore, Create Account, Student Login, Teacher Login) + loader hooks
         landing = teacher_client.get("/")
         self.assertEqual(landing.status_code, 200)
+        self.assertIn(b"landing-top-actions", landing.data)
+        self.assertIn(b"/explore", landing.data)
+        self.assertIn(b"/register", landing.data)
         self.assertIn(b"/student/login", landing.data)
         self.assertIn(b"/teacher/login", landing.data)
         self.assertIn(b"scrollProgressBar", landing.data)
